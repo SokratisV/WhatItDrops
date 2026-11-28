@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- **Fresher loot data for WoW: Forever and TBC.** Both databases are now built from the CMaNGOS
+  projects' current release builds, which include every fix made since their last full dumps (the
+  vanilla one Forever uses dated from 2023). For Forever this removes about 19,000 drops that were
+  wrong, nearly all tiny-chance ores, stones, herbs, pearls and cards listed on ordinary creatures,
+  plus loot on friendly NPCs and quest items that really come from objects (Jordan's Ore Shipment
+  is in crates, not on the Mo'grosh ogres). About 21,000 chances were corrected and 4,400 drops added.
+  TBC gets the smaller set of fixes made since August.
+
 ## [1.5.4] - 2026-11-24
 
 - **Fixed: every key dead in combat while the loot window was open.** A check during one of these
