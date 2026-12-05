@@ -752,7 +752,7 @@ local function definePages()
                         function(v) if WhatItDrops_SetChanceLimit then WhatItDrops_SetChanceLimit("maxPct", v) end end,
                         { fmt = pct, apply = RefreshLoot }),
                     Flag("showGather", L["Show skinning"],
-                        L["List what skinning (or herbalism or mining) the corpse gives, below its loot."], true,
+                        L["List what skinning (or herbalism or mining) the corpse gives, above its loot."], true,
                         { apply = RefreshLoot }),
                     Flag("hideDoneQuests", L["Hide done quests"],
                         L["Leave out quest items once every quest that needs them is done."], false,

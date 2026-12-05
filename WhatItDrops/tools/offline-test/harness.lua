@@ -1362,6 +1362,25 @@ local function featureTests()
 	chk(WhatItDropsDB.showGather == true, "skinning is not on by default")
 	chk(shown() == "1000,1001,1002,1003,1004,1005,1006,1007", "the skinning rows did not join the loot: " .. shown())
 	chk(rowText(L["Skinning"]), "the skinning section has no title")
+	-- skinning comes first, and the loot below it gets its own title
+	local function rowAt(n)            -- the n-th row of the list (rows are made in list order)
+		local k = 0
+		for _, f in ipairs(frames) do
+			if f.__kind == "Button" and win and f.__parent == win.content then
+				k = k + 1
+				if k == n then return f end
+			end
+		end
+	end
+	local function rowLabel(r)
+		for _, f in ipairs(frames) do
+			if f.__kind == "FontString" and f.__parent == r and type(f.__text) == "string" and f.__text ~= "" and not f.__text:find("%%") then return f.__text end
+		end
+		return ""
+	end
+	chk(rowLabel(rowAt(1)):find(L["Skinning"], 1, true) ~= nil, "the skinning section is not at the top: " .. rowLabel(rowAt(1)))
+	chk(rawget(rowAt(2), "itemID") == 1007, "the first skinning row is not right under its title")
+	chk(rowLabel(rowAt(4)):find(L["Loot"], 1, true) ~= nil, "the loot under the skinning has no title of its own: " .. rowLabel(rowAt(4)))
 	WhatItDropsDB.hideJunk = true; try("refresh", WhatItDrops_Refresh)
 	chk(shown():find("1000", 1, true) ~= nil, "hiding common loot also hid the (grey) skinning leather")
 	WhatItDropsDB.hideJunk = false
@@ -1373,6 +1392,7 @@ local function featureTests()
 		chk(WhatItDropsDB.showGather == false, "the window's skinning box did not save its choice")
 		chk(shown() == "1001,1002,1003,1004,1005,1006", "unticking skinning left " .. shown())
 		chk(not rowText(L["Skinning"]), "the skinning title stayed with nothing under it")
+		chk(not rowText(L["Loot"]), "a lone loot list got a title")
 		win.gatherCheck:SetChecked(true); press(win.gatherCheck, "OnClick")
 	else
 		chk(false, "the loot window has no skinning box")

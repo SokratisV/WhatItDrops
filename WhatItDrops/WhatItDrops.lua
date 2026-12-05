@@ -342,7 +342,7 @@ local function GetWindow()
 		return c
 	end
 	f.gatherCheck = FooterCheck("WhatItDropsShowGather", "showGather", L["Show skinning"],
-		L["List what skinning (or herbalism or mining) the corpse gives, below its loot."], 30)
+		L["List what skinning (or herbalism or mining) the corpse gives, above its loot."], 30)
 	f.questCheck = FooterCheck("WhatItDropsHideDoneQuests", "hideDoneQuests", L["Hide done quests"],
 		L["Leave out quest items once every quest that needs them is done."], 52)
 
@@ -1089,6 +1089,10 @@ end
 local function BuildList(npcID)
 	local arr = WhatItDropsFull and WhatItDropsFull[npcID]
 	local list = {}
+	-- Gathering goes first, under its own title; the loot then gets a title of its own so the two
+	-- sections stay apart (a title is only drawn when a row of its section is shown).
+	if Opt("showGather") then GatherRows(npcID, list) end
+	local loot = {}
 	if arr then
 		local total = (#arr - 1) / 2
 		local maxPairs = (WhatItDropsDB and WhatItDropsDB.showWorldDrops) and total or arr[1]
@@ -1096,12 +1100,13 @@ local function BuildList(npcID)
 		for k = 0, maxPairs - 1 do
 			local id = arr[2 + 2 * k]
 			if not (hideDone and IsQuestItem(id) and QuestItemDone(id)) then
-				list[#list + 1] = { id = id, pct = arr[3 + 2 * k] }
+				loot[#loot + 1] = { id = id, pct = arr[3 + 2 * k] }
 			end
 		end
-		table.sort(list, function(a, b) return a.pct > b.pct end)
+		table.sort(loot, function(a, b) return a.pct > b.pct end)
 	end
-	if Opt("showGather") then GatherRows(npcID, list) end
+	if #list > 0 and #loot > 0 then list[#list + 1] = { header = L["Loot"] } end
+	for _, e in ipairs(loot) do list[#list + 1] = e end
 	return (#list > 0) and list or nil
 end
 

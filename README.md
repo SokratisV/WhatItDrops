@@ -36,7 +36,7 @@ Screenshots: drop images into docs/ and reference them here, e.g.
   instance's bosses, each clickable to its loot. **WoW: Forever hides which creature you target
   inside instances**, so there the keybind (or `/loot`) lists every creature of the dungeon,
   bosses first: click the one you are fighting.
-- 🔪 **Skinning.** Under a creature's loot, what skinning its corpse gives (or herbalism, mining
+- 🔪 **Skinning.** At the top of a creature's loot, what skinning its corpse gives (or herbalism, mining
   or engineering, for the few creatures gathered that way). A box in the loot window turns it off.
 - ✅ **Hide done quests.** An option (in the loot window and the settings) leaves out quest items
   once every quest that needs them is done.
