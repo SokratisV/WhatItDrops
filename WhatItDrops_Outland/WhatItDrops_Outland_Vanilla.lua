@@ -3,5 +3,9 @@
 -- Flat: d[npc]={specificCount,item,pct,...}; the rows past specificCount are world drops.
 WhatItDropsFull = WhatItDropsFull or {}
 local d = WhatItDropsFull
+-- m[npc]=N: the chances of that creature were measured on WoW: Forever over N looted corpses
+-- (Drop Tables contributors, https://github.com/valcheffnet/DropTables, CC BY-SA 4.0).
+WhatItDropsMeasured = WhatItDropsMeasured or {}
+local m = WhatItDropsMeasured
 
 

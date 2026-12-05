@@ -70,17 +70,19 @@ end
 -- Creature/Vehicle/Pet GUIDs look like: "Creature-0-1234-5-6789-NPCID-SPAWN"
 --
 -- Midnight can hand addon-tainted code a "secret" GUID, which strsplit refuses to
--- touch. Nothing in this addon works without the NPC id, so say so once and then
--- bow out quietly instead of throwing on every target change.
+-- touch. WoW: Forever does that for every creature inside a dungeon or raid (its name
+-- is secret there too), so the second return value says "secret" and the callers offer
+-- the instance's creature list instead. Anywhere else it is unexpected: say so once.
 local warnedSecret = false
 local function GetNpcID(unit)
 	local guid = UnitGUID(unit)
 	if IsSecret(guid) then
+		if IsInInstance and IsInInstance() then return nil, "secret" end
 		if not warnedSecret then
 			warnedSecret = true
 			DEFAULT_CHAT_FRAME:AddMessage("|cff66ccffWhatItDrops|r: " .. L["this client won't let addons read unit IDs, so loot lookup by target is unavailable. %s still works."]:format("|cffffd100/loot browse|r"))
 		end
-		return
+		return nil, "secret"
 	end
 	if not guid then return end
 	local kind, _, _, _, _, npcID = strsplit("-", guid)
@@ -313,6 +315,36 @@ local function GetWindow()
 	end)
 	f.worldCheck = worldCheck
 	WhatItDrops_Skin.CheckBox(worldCheck)
+
+	-- Right-hand column: what gathering the corpse gives, and hiding the quest items of quests already done.
+	local function FooterCheck(name, key, label, tip, y)
+		local c = CreateFrame("CheckButton", name, f, "UICheckButtonTemplate")
+		c:SetSize(22, 22)
+		c:SetPoint("BOTTOMLEFT", 176, y)
+		local lbl = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		lbl:SetPoint("LEFT", c, "RIGHT", 2, 0)
+		lbl:SetWidth(132)
+		lbl:SetJustifyH("LEFT")
+		lbl:SetWordWrap(false)
+		lbl:SetText(label)
+		c:SetScript("OnClick", function(self)
+			WhatItDropsDB[key] = self:GetChecked() and true or false
+			WhatItDrops_Refresh()
+		end)
+		c:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetText(tip, nil, nil, nil, nil, true)
+			GameTooltip:Show()
+		end)
+		c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		c.key = key
+		WhatItDrops_Skin.CheckBox(c)
+		return c
+	end
+	f.gatherCheck = FooterCheck("WhatItDropsShowGather", "showGather", L["Show skinning"],
+		L["List what skinning (or herbalism or mining) the corpse gives, below its loot."], 30)
+	f.questCheck = FooterCheck("WhatItDropsHideDoneQuests", "hideDoneQuests", L["Hide done quests"],
+		L["Leave out quest items once every quest that needs them is done."], 52)
 
 	-- Drop-chance filter: "Chance [min] - [max] %", the same limits as Settings > General > Loot lookup.
 	-- Enter (or leaving the box) applies it; text that is not a number puts the saved value back.
@@ -635,6 +667,7 @@ function WhatItDrops_Render()
 		for _, r in ipairs(rows) do r:Hide() end
 		if win.filterNote then win.filterNote:Hide() end
 		win.scroll:Hide(); win.check:Hide(); win.worldCheck:Hide(); win.urlBtn:Hide(); win.filter:Hide(); win.empty:Show()
+		win.gatherCheck:Hide(); win.questCheck:Hide()
 		win.content:SetHeight(1)
 		win:SetHeight(HEADER_H + 44 + FOOTER_H)        -- room for a message that wraps to three lines
 		UpdateModelCard()
@@ -645,6 +678,10 @@ function WhatItDrops_Render()
 	win.worldCheck:SetShown(isNpc)
 	win.urlBtn:SetShown(isNpc)
 	win.filter:SetShown(isNpc)
+	win.gatherCheck:SetShown(isNpc)
+	win.questCheck:SetShown(isNpc)
+	win.gatherCheck:SetChecked(Opt("showGather"))
+	win.questCheck:SetChecked(WhatItDropsDB and WhatItDropsDB.hideDoneQuests or false)
 	for _, box in ipairs({ win.chanceMin, win.chanceMax }) do
 		if not box:HasFocus() then box:SetText(("%g"):format((WhatItDropsDB and WhatItDropsDB[box.key]) or box.default)) end
 	end
@@ -652,8 +689,12 @@ function WhatItDrops_Render()
 
 	local function pctStr(p) return (p >= 1 and "%.1f%%" or "%.2f%%"):format(p) end
 	local shown, waiting, filteredOut = 0, false, 0
+	local pendingHeader            -- a section title waits until a row of its section is shown
 	for _, entry in ipairs(items) do
 		if shown >= MAX_ROWS then break end
+		if entry.header then
+			pendingHeader = entry.header
+		else
 		local itemID = entry.id
 		-- Names/quality from baked tables, or from the entry itself (player gear).
 		local quality = entry.quality or ItemQuality(itemID)
@@ -666,15 +707,32 @@ function WhatItDrops_Render()
 		-- Only wait on the async item cache for rows that actually have an ID to
 		-- look up (quest items unresolved to an ID never resolve — don't churn).
 		if itemID and not link then waiting = true end
-		local hidden = isNpc and hideJunk and quality and quality < 2
+		-- gathering lists are mostly white leathers: the common-loot filter leaves them alone
+		local hidden = isNpc and hideJunk and quality and quality < 2 and not entry.gather
 		if not hidden and isNpc and entry.pct and (entry.pct < lo or entry.pct > hi) then hidden = true end
 		if hidden then filteredOut = filteredOut + 1 end
+		if not hidden and pendingHeader then
+			shown = shown + 1
+			local h = GetRow(shown)
+			h:SetHeight(ROW_H)
+			h:SetPoint("TOPLEFT", 0, -(shown - 1) * ROW_H)
+			h.itemID, h.link = nil, nil
+			h.icon:Hide(); h.border:Hide(); h.bar:Hide(); h.spark:Hide()
+			local ar, ag, ab = AccentRGB()
+			h.name:SetText(("|cff%02x%02x%02x%s|r"):format(ar * 255, ag * 255, ab * 255, pendingHeader))
+			h.rate:SetText("")
+			if h.fadeAG then h.fadeAG:Stop() end
+			h:SetAlpha(1)
+			h:Show()
+			pendingHeader = nil
+		end
 		if not hidden then
 			shown = shown + 1
 			local r = GetRow(shown)
 			r:SetHeight(ROW_H)
 			r:SetPoint("TOPLEFT", 0, -(shown - 1) * ROW_H)
 			r.itemID, r.link = itemID, link
+			r.icon:Show()
 			r.icon:SetTexture(icon or ItemIcon(itemID) or FALLBACK_ICON)
 			r.icon:SetSize(ROW_H - 2, ROW_H - 2)
 
@@ -722,6 +780,7 @@ function WhatItDrops_Render()
 				if r.fadeAG then r.fadeAG:Stop() end
 				r:SetAlpha(1)
 			end
+		end
 		end
 	end
 	for i = shown + 1, #rows do rows[i]:Hide() end
@@ -1000,16 +1059,49 @@ local ShowJournal                      -- defined with the window code below
 -- Flat layout: arr = { specificCount, id,pct, id,pct, ... } with mob-specific
 -- drops first and the generic world-drop pool after; world drops are included
 -- only when the toggle is on.
+-- Has the player done every quest that needs this quest item? (Then the drop can be left out.)
+-- Quests that can be repeated never count as done, so their items always stay.
+local function QuestItemDone(id)
+	local qs = WhatItDropsQuestFor and WhatItDropsQuestFor[id]
+	local questDoneAPI = (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted) or _G.IsQuestFlaggedCompleted
+	if not qs or not questDoneAPI then return false end
+	for _, q in ipairs(qs) do
+		if not questDoneAPI(q) then return false end
+	end
+	return true
+end
+WhatItDrops_QuestItemDone = QuestItemDone          -- for the offline tests
+
+-- What gathering the corpse gives, under a title saying which profession.
+local GATHER_TITLE = { h = L["Herbalism"], m = L["Mining"], e = L["Engineering"] }
+local function GatherRows(npcID, list)
+	local t = WhatItDropsSkinOf and WhatItDropsSkinOf[npcID]
+	local arr = t and WhatItDropsSkinTable and WhatItDropsSkinTable[t]
+	if not arr then return end
+	local kind = WhatItDropsSkinKind and WhatItDropsSkinKind[npcID]
+	list[#list + 1] = { header = GATHER_TITLE[kind] or L["Skinning"] }
+	local g = {}
+	for k = 1, #arr - 1, 2 do g[#g + 1] = { id = arr[k], pct = arr[k + 1], gather = true } end
+	table.sort(g, function(a, b) return a.pct > b.pct end)
+	for _, e in ipairs(g) do list[#list + 1] = e end
+end
+
 local function BuildList(npcID)
 	local arr = WhatItDropsFull and WhatItDropsFull[npcID]
-	if not arr then return nil end
-	local total = (#arr - 1) / 2
-	local maxPairs = (WhatItDropsDB and WhatItDropsDB.showWorldDrops) and total or arr[1]
 	local list = {}
-	for k = 0, maxPairs - 1 do
-		list[#list + 1] = { id = arr[2 + 2 * k], pct = arr[3 + 2 * k] }
+	if arr then
+		local total = (#arr - 1) / 2
+		local maxPairs = (WhatItDropsDB and WhatItDropsDB.showWorldDrops) and total or arr[1]
+		local hideDone = WhatItDropsDB and WhatItDropsDB.hideDoneQuests
+		for k = 0, maxPairs - 1 do
+			local id = arr[2 + 2 * k]
+			if not (hideDone and IsQuestItem(id) and QuestItemDone(id)) then
+				list[#list + 1] = { id = id, pct = arr[3 + 2 * k] }
+			end
+		end
+		table.sort(list, function(a, b) return a.pct > b.pct end)
 	end
-	table.sort(list, function(a, b) return a.pct > b.pct end)
+	if Opt("showGather") then GatherRows(npcID, list) end
 	return (#list > 0) and list or nil
 end
 
@@ -1033,7 +1125,12 @@ local function ShowNPC(npcID, npcName)
 	current.id, current.name, current.questKey = npcID, npcName, nil
 	current.player, current.unit, current.inspectGUID = false, nil, nil
 	current.items = BuildList(npcID)
-	f.source:SetText(L["Loot: drop chances (CMaNGOS database)"])
+	local measured = WhatItDropsMeasured and WhatItDropsMeasured[npcID]
+	if measured then
+		f.source:SetText(L["Loot: measured on WoW: Forever over %d kills (Drop Tables)"]:format(measured))
+	else
+		f.source:SetText(L["Loot: drop chances (CMaNGOS database)"])
+	end
 	f.title:SetText((npcName or L["NPC"]) .. "  |cff888888(" .. npcID .. ")|r")
 	f.empty:SetText(L["No bundled loot for this NPC. Use the Wowhead link below."])
 	f.check:SetChecked(WhatItDropsDB and WhatItDropsDB.hideJunk or false)
@@ -1459,6 +1556,7 @@ end
 local bWin, bRows = nil, {}
 local bState, bSelItem, bResults = "items", nil, nil
 local bContext                      -- when set, a custom title for the items list (e.g. "Bosses — …")
+local bNote                         -- and, when set, what the status line says instead of the count
 local bQuery                        -- the text last searched, so the list can be redone as names arrive
 local reverseIndex                  -- itemID -> { {npc=, pct=}, ... }, built lazily
 local RenderBrowser, DoBrowserSearch
@@ -1514,7 +1612,7 @@ RenderBrowser = function()
 		local res = bResults or {}
 		f.title:SetText(bContext or L["WhatItDrops — Browser"])
 		if bContext then
-			f.status:SetText(L["Bosses: %d"]:format(#res))
+			f.status:SetText(bNote or L["Bosses: %d"]:format(#res))
 		else
 			local text = L["Results: %d"]:format(#res)
 			-- While the client's item names are still being collected, say how far along that is.
@@ -1584,7 +1682,7 @@ RenderBrowser = function()
 end
 
 DoBrowserSearch = function(query)
-	bState, bSelItem, bContext = "items", nil, nil
+	bState, bSelItem, bContext, bNote = "items", nil, nil, nil
 	bQuery = query
 	-- Names.Fold lowers non-ASCII letters too (string.lower leaves "Ä" and "Д" alone).
 	local fold = Names.english and string.lower or Names.Fold      -- English clients keep the plain lower()
@@ -1656,7 +1754,11 @@ local function GetBrowser()
 	f:SetClampedToScreen(true)
 	tinsert(UISpecialFrames, "WhatItDropsBrowserFrame") -- closes on Escape
 	WhatItDrops_Skin.Frame(f)
-	local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal"); title:SetPoint("TOP", 0, -12); f.title = title
+	-- kept clear of the settings and close buttons (right) and centred, on one line: a long title is cut short
+	local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	title:SetPoint("TOPLEFT", 60, -12); title:SetPoint("TOPRIGHT", -60, -12)
+	title:SetJustifyH("CENTER"); title:SetWordWrap(false)
+	f.title = title
 	title:SetTextColor(AccentRGB())
 	local close = CreateFrame("Button", nil, f, "UIPanelCloseButton"); close:SetPoint("TOPRIGHT", 2, 2)
 	WhatItDrops_Skin.Close(close)
@@ -1680,6 +1782,7 @@ local function GetBrowser()
 	back:SetScript("OnClick", function() bState = "items"; RenderBrowser() end); back:Hide(); f.back = back
 	WhatItDrops_Skin.Button(back)
 	local status = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); status:SetPoint("TOPRIGHT", -16, -64); f.status = status
+	status:SetWidth(328); status:SetJustifyH("RIGHT"); status:SetWordWrap(false)
 
 	local scroll = CreateFrame("ScrollFrame", "WhatItDropsBrowserScroll", f, "UIPanelScrollFrameTemplate")
 	scroll:SetPoint("TOPLEFT", 12, -84); scroll:SetPoint("BOTTOMRIGHT", -30, 14)
@@ -1709,7 +1812,7 @@ end
 
 function WhatItDrops_OpenBrowser(text)
 	local f = GetBrowser()
-	bState, bSelItem, bContext = "items", nil, nil
+	bState, bSelItem, bContext, bNote = "items", nil, nil, nil
 	-- Use the remembered position if the user has placed it before; otherwise
 	-- dock next to the loot window (flipping left near the screen edge), or centre.
 	if not RestorePos(f, "browser") then
@@ -1752,7 +1855,9 @@ end
 -- If the player is inside a 5-man or raid we have boss data for, open the browser
 -- listing that instance's bosses (each click -> that boss's loot). Returns true if
 -- it showed something, so callers can fall back to a normal browser open otherwise.
-function WhatItDrops_ShowInstanceBosses()
+-- With `all`, every creature of the instance follows the bosses: WoW: Forever hides
+-- which creature is targeted inside instances, so the player picks it from the list.
+function WhatItDrops_ShowInstanceBosses(all)
 	if not IsInInstance or not GetInstanceInfo then return false end
 	local inside = IsInInstance()
 	if not inside then return false end
@@ -1765,7 +1870,8 @@ function WhatItDrops_ShowInstanceBosses()
 		EnsureJournalIndex()
 		journal = ejByMap[mapID]
 	end
-	if (not ids or #ids == 0) and (not journal or #journal == 0) then return false end
+	local others = all and mapID and WhatItDropsInstanceNpc and WhatItDropsInstanceNpc[mapID]
+	if (not ids or #ids == 0) and (not journal or #journal == 0) and (not others or #others == 0) then return false end
 
 	WhatItDrops_OpenBrowser()       -- position + show the browser (clears bContext)
 	local res = {}
@@ -1775,13 +1881,22 @@ function WhatItDrops_ShowInstanceBosses()
 			res[#res + 1] = { kind = "boss", name = rec.name, rec = rec }
 		end
 	else
-		for _, id in ipairs(ids) do
+		local isBoss = {}
+		for _, id in ipairs(ids or {}) do
+			isBoss[id] = true
 			res[#res + 1] = { kind = "npc", id = id, name = NpcName(id) }
 		end
 		table.sort(res, function(a, b) return a.name < b.name end)
+		local rest = {}
+		for _, id in ipairs(others or {}) do
+			if not isBoss[id] then rest[#rest + 1] = { kind = "npc", id = id, name = NpcName(id) } end
+		end
+		table.sort(rest, function(a, b) return a.name < b.name end)
+		for _, r in ipairs(rest) do res[#res + 1] = r end
 	end
 	bState, bSelItem, bResults = "items", nil, res
-	bContext = L["Bosses — %s"]:format(instName or L["Instance"])
+	bContext = (all and L["Creatures — %s"] or L["Bosses — %s"]):format(instName or L["Instance"])
+	bNote = all and L["The game hides your target here: pick it from the list."] or nil
 	RenderBrowser()
 	if bWin then bWin.search:ClearFocus() end
 	return true
@@ -1804,8 +1919,12 @@ local function LinkUnit(unit)
 	unit = unit or ResolveUnit()
 	if not UnitExists(unit) then return end
 	if UnitIsPlayer(unit) then ShowPlayer(unit); return end  -- show their gear
-	local npcID = GetNpcID(unit)
-	if not npcID then return end
+	local npcID, why = GetNpcID(unit)
+	if not npcID then
+		-- inside an instance on WoW: Forever: the creature cannot be told, so offer the instance's list
+		if why == "secret" then WhatItDrops_ShowInstanceBosses(true) end
+		return
+	end
 	EnsureFull(npcID)
 	local name = UnitName(unit)
 	Names.RememberNpc(npcID, name)            -- the client just told us this creature's name in its language
@@ -1866,6 +1985,8 @@ local function SeedDB()
 	if WhatItDropsDB.maxPct == nil then WhatItDropsDB.maxPct = 100 end
 	if WhatItDropsDB.questButtonStyle == nil then WhatItDropsDB.questButtonStyle = "text" end
 	if WhatItDropsDB.showWorldDrops == nil then WhatItDropsDB.showWorldDrops = true end
+	if WhatItDropsDB.showGather == nil then WhatItDropsDB.showGather = true end
+	if WhatItDropsDB.hideDoneQuests == nil then WhatItDropsDB.hideDoneQuests = false end
 	if WhatItDropsDB.theme == nil then WhatItDropsDB.theme = "flare" end
 	-- The default look changed from Blizzard's dialog to FlareUI's. "blizzard" was seeded for
 	-- everyone, so it cannot be told from a choice: move it over once, then leave the choice alone.
@@ -2252,7 +2373,9 @@ function WhatItDrops_DoBinding()
 	-- Mouseover (if enabled) or target: a player shows gear, a creature shows
 	-- loot; anything else opens the browser.
 	local unit = ResolveUnit()
-	local valid = UnitExists(unit) and (UnitIsPlayer(unit) or GetNpcID(unit))
+	local npc, why
+	if UnitExists(unit) and not UnitIsPlayer(unit) then npc, why = GetNpcID(unit) end
+	local valid = UnitExists(unit) and (UnitIsPlayer(unit) or npc)
 	if KeyToggles() then
 		-- the same key closes the window again, unless there is something new to show
 		if win and win:IsShown() and (not valid or ShowingUnit(unit)) then win:Hide(); return end
@@ -2260,7 +2383,7 @@ function WhatItDrops_DoBinding()
 	end
 	if valid then
 		LinkUnit(unit)
-	elseif not WhatItDrops_ShowInstanceBosses() then
+	elseif not WhatItDrops_ShowInstanceBosses(why == "secret") then
 		-- No target and not in a known instance: fall back to the plain browser.
 		WhatItDrops_OpenBrowser()
 	end

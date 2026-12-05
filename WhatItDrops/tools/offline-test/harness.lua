@@ -1327,12 +1327,144 @@ local function nameTests()
 	coldCacheTests()
 end
 
+-- ---------------------------------------------------------------- 1.6.0: gathering, done quests, Forever counts, dungeons
+local function featureTests()
+	local function chk(c, m) if not c then fails = fails + 1; note("FAIL [1.6] " .. m) end end
+	local L = NS.L
+	unit.guid, unit.player, unit.name = "Creature-0-0-0-0-1234-0000", false, "Moroes"
+	WhatItDropsDB.minPct, WhatItDropsDB.maxPct, WhatItDropsDB.hideJunk, WhatItDropsDB.showWorldDrops = 0, 100, false, true
+	local saved = { WhatItDropsSkinOf, WhatItDropsSkinTable, WhatItDropsSkinKind, WhatItDropsQuestFor, WhatItDropsQuestItem, WhatItDropsMeasured }
+	WhatItDropsSkinOf, WhatItDropsSkinTable, WhatItDropsSkinKind = { [1234] = 1 }, { [1] = { 1007, 80, 1000, 20 } }, {}
+	local win
+	local function open()
+		try("/loot (creature)", SlashCmdList.WHATITDROPS, "")
+		win = _G.WhatItDropsFrame
+	end
+	local function shown()
+		local ids = {}
+		for _, f in ipairs(frames) do
+			local id = rawget(f, "itemID")
+			if f.__kind == "Button" and win and f.__parent == win.content and f.__shown and id then ids[#ids + 1] = id end
+		end
+		table.sort(ids)
+		return table.concat(ids, ",")
+	end
+	local function rowText(sub)
+		for _, f in ipairs(frames) do
+			if f.__kind == "FontString" and win and f.__parent and f.__parent.__parent == win.content and f.__parent.__shown
+				and type(f.__text) == "string" and f.__text:find(sub, 1, true) then return true end
+		end
+		return false
+	end
+
+	-- gathering: listed under its own title, below the loot, on by default
+	open()
+	chk(WhatItDropsDB.showGather == true, "skinning is not on by default")
+	chk(shown() == "1000,1001,1002,1003,1004,1005,1006,1007", "the skinning rows did not join the loot: " .. shown())
+	chk(rowText(L["Skinning"]), "the skinning section has no title")
+	WhatItDropsDB.hideJunk = true; try("refresh", WhatItDrops_Refresh)
+	chk(shown():find("1000", 1, true) ~= nil, "hiding common loot also hid the (grey) skinning leather")
+	WhatItDropsDB.hideJunk = false
+	WhatItDropsSkinKind = { [1234] = "h" }; try("refresh", WhatItDrops_Refresh)
+	chk(rowText(L["Herbalism"]) and not rowText(L["Skinning"]), "a herb-gathering corpse is not titled Herbalism")
+	WhatItDropsSkinKind = {}
+	if win and win.gatherCheck then
+		win.gatherCheck:SetChecked(false); press(win.gatherCheck, "OnClick")
+		chk(WhatItDropsDB.showGather == false, "the window's skinning box did not save its choice")
+		chk(shown() == "1001,1002,1003,1004,1005,1006", "unticking skinning left " .. shown())
+		chk(not rowText(L["Skinning"]), "the skinning title stayed with nothing under it")
+		win.gatherCheck:SetChecked(true); press(win.gatherCheck, "OnClick")
+	else
+		chk(false, "the loot window has no skinning box")
+	end
+	WhatItDropsSkinOf = {}
+
+	-- quest items whose quests are all done can be left out
+	WhatItDropsQuestItem = WhatItDropsQuestItem or { [1001] = true, [1002] = true }
+	WhatItDropsQuestFor = { [1001] = { 501, 502 } }
+	local done = {}
+	local realQL = C_QuestLog.IsQuestFlaggedCompleted
+	C_QuestLog.IsQuestFlaggedCompleted = function(q) return done[q] == true end
+	try("refresh", WhatItDrops_Refresh)
+	chk(WhatItDropsDB.hideDoneQuests == false, "hiding done quests is on by default")
+	done[501], done[502] = true, true
+	try("refresh", WhatItDrops_Refresh)
+	chk(shown():find("1001", 1, true) ~= nil, "a quest item was hidden with the option off")
+	if win and win.questCheck then
+		win.questCheck:SetChecked(true); press(win.questCheck, "OnClick")
+		chk(WhatItDropsDB.hideDoneQuests == true, "the window's done-quests box did not save its choice")
+	else
+		WhatItDropsDB.hideDoneQuests = true; chk(false, "the loot window has no done-quests box")
+	end
+	try("refresh", WhatItDrops_Refresh)
+	chk(shown() == "1002,1003,1004,1005,1006", "both quests done but the list is " .. shown())
+	done[502] = false
+	try("refresh", WhatItDrops_Refresh)
+	chk(shown():find("1001", 1, true) ~= nil, "a quest item was hidden while one of its quests is still open")
+	WhatItDropsDB.hideDoneQuests = false
+	C_QuestLog.IsQuestFlaggedCompleted = realQL
+
+	-- a creature measured on Forever says so
+	WhatItDropsMeasured = { [1234] = 42 }
+	open()
+	chk(win and type(win.source.__text) == "string" and win.source.__text:find("42", 1, true) ~= nil, "a measured creature does not say how many kills it rests on")
+	WhatItDropsMeasured = nil
+	open()
+	chk(win and win.source.__text == L["Loot: drop chances (CMaNGOS database)"], "an unmeasured creature does not name the CMaNGOS database")
+
+	-- in a dungeon the client hides the target: the key offers the dungeon's creatures instead
+	local realIn, realInfo, realBoss, realNpc = IsInInstance, GetInstanceInfo, WhatItDropsInstanceBoss, WhatItDropsInstanceNpc
+	IsInInstance = function() return true end
+	GetInstanceInfo = function() return "Deadmines", "party", 1, "", 5, 0, false, 36 end
+	WhatItDropsInstanceBoss, WhatItDropsInstanceNpc = { [36] = { 1234 } }, { [36] = { 1234, 6666 } }
+	WhatItDropsNpcName[6666] = "Kobold"
+	WhatItDropsFull[6666] = { 1, 1003, 50 }
+	unit.guid, unit.name = "<<secret>>", "<<secret>>"
+	if win then win:Hide() end
+	local br = _G.WhatItDropsBrowserFrame
+	if br then br:Hide() end
+	local function browserLists(name)
+		local b = _G.WhatItDropsBrowserFrame
+		for _, f in ipairs(frames) do
+			if f.__kind == "FontString" and b and f.__parent and f.__parent.__parent == b.content and f.__parent.__shown
+				and type(f.__text) == "string" and f.__text:find(name, 1, true) then return true end
+		end
+		return false
+	end
+	local realPrint, printed = print, {}
+	print = function(...) printed[#printed + 1] = table.concat({ ... }, " ") end
+	local realAdd = DEFAULT_CHAT_FRAME.AddMessage
+	DEFAULT_CHAT_FRAME.AddMessage = function(_, m) printed[#printed + 1] = m end
+	try("key in a dungeon", WhatItDrops_DoBinding)
+	br = _G.WhatItDropsBrowserFrame
+	chk(br and br.__shown, "the key did nothing on a hidden dungeon target")
+	chk(browserLists("Kobold"), "the dungeon list left out a creature that is not a boss")
+	chk(browserLists("Moroes"), "the dungeon list left out its boss")
+	-- a short title (it has to fit between the header buttons), the reason on the status line
+	chk(br and br.title.__text == L["Creatures — %s"]:format("Deadmines"), "the dungeon list's title is " .. tostring(br and br.title.__text))
+	chk(br and br.status.__text == L["The game hides your target here: pick it from the list."], "the status line does not say why the list is shown: " .. tostring(br and br.status.__text))
+	chk(not (win and win.__shown), "a loot window opened for a creature that could not be told")
+	chk(#printed == 0, "a hidden dungeon target printed a warning: " .. tostring(printed[1]))
+	if br then br:Hide() end
+	try("/loot in a dungeon", SlashCmdList.WHATITDROPS, "")
+	chk(_G.WhatItDropsBrowserFrame and _G.WhatItDropsBrowserFrame.__shown, "/loot did nothing on a hidden dungeon target")
+	print, DEFAULT_CHAT_FRAME.AddMessage = realPrint, realAdd
+	if _G.WhatItDropsBrowserFrame then _G.WhatItDropsBrowserFrame:Hide() end
+	IsInInstance, GetInstanceInfo, WhatItDropsInstanceBoss, WhatItDropsInstanceNpc = realIn, realInfo, realBoss, realNpc
+	WhatItDropsFull[6666], WhatItDropsNpcName[6666] = nil, nil
+	unit.guid, unit.name = "Creature-0-0-0-0-1234-0000", "Moroes"
+
+	WhatItDropsSkinOf, WhatItDropsSkinTable, WhatItDropsSkinKind, WhatItDropsQuestFor, WhatItDropsQuestItem, WhatItDropsMeasured = unpack(saved, 1, 6)
+	if win then win:Hide() end
+end
+
 if WhatItDropsDB then
 	try("loot window", lootWindow)
 	try("keys", keyTests)
 	try("chance filter", chanceFilterTests)
 	try("quest button", questButtonTests)
 	try("names", nameTests)
+	try("1.6 features", featureTests)
 	try("profile engine", profileTests)
 	try("options window", optionsWindow)
 	try("profile UI", profileUI)

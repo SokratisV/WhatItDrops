@@ -4,6 +4,27 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- **WoW: Forever drop rates measured on Forever itself.** Wherever players have recorded at least 20
+  looted corpses of a creature (788 creatures so far), its chances now come from those counts
+  ([Drop Tables](https://github.com/valcheffnet/DropTables), which also gathers the Everloot and
+  EG Link counts) instead of Vanilla's: 3,253 chances corrected, 1,286 drops added that Vanilla never
+  had, 95 removed that never show up on Forever. The loot window says "measured on WoW: Forever over
+  N kills" for those creatures. Quest items keep the database chance.
+- **Creatures and items only Forever has.** 103 creatures that do not exist in Vanilla now have loot,
+  named from [ForeverDB](https://github.com/foreverfraddons/forever-db).
+- **Dungeons on Forever.** Inside instances the Forever client hides which creature you target (its
+  id and its name), so targeting a dungeon mob showed nothing. The keybind and `/loot` now list every
+  creature of the dungeon there, bosses first; click the one you are fighting.
+- **Skinning.** Under a creature's loot, what skinning its corpse gives (herbalism, mining or
+  engineering for the few creatures gathered that way), from the CMaNGOS skinning tables, and on
+  Forever from skinning recorded there. On by default; a box in the loot window turns it off.
+- **Hide done quests.** A new option (in the loot window and the settings, off by default) leaves out
+  quest items once every quest that needs them is done. Repeatable quests never count as done.
+- The full credits and licence notices of the Forever data ship in
+  `WhatItDrops/Data/Forever/LICENSE-DATA.txt`.
+
 ## [1.5.5] - 2026-11-28
 
 - **Fresher loot data for WoW: Forever and TBC.** Both databases are now built from the CMaNGOS

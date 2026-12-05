@@ -16,9 +16,16 @@ Everything the Classic clients ship is derived from that one dump:
 
 Writes, under <AddOns dir> (TOCs are never touched):
   WhatItDrops_<Pack>/WhatItDrops_<Pack>.lua          the five regional packs   (vanilla: ..._<Pack>_Vanilla.lua)
-  WhatItDrops/Data/WhatItDrops{Items,Bosses,QuestItems}.lua   (vanilla: Data/Forever/...)
+  WhatItDrops/Data/WhatItDrops{Items,Bosses,QuestItems,Skinning}.lua   (vanilla: Data/Forever/...)
+    Bosses also lists every looting creature of each instance (the loot window offers that list in
+    dungeons, where the client hides which creature is targeted); QuestItems says which quests
+    need each quest item (to hide a drop once its quests are done); Skinning is what skinning,
+    herbalism, mining or engineering a corpse gives.
 
-Run:  python generate-from-cmangos.py <dump.sql> <AddOns dir> [--vanilla]
+WoW: Forever (--vanilla) can be laid over with what was measured on Forever itself, see
+forever_overlay.py:  --droptables <Drop Tables data/shared.json>  --foreverdb <ForeverDB forever.json>
+
+Run:  python generate-from-cmangos.py <dump.sql> <AddOns dir> [--vanilla [--droptables F --foreverdb F]]
 """
 import collections
 import os
@@ -26,6 +33,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cmangos_loot  # noqa: E402
+import forever_overlay  # noqa: E402
 import tdbparse as t  # noqa: E402
 
 PACKS = ["EasternKingdoms", "Kalimdor", "Outland", "Instances", "Misc"]
@@ -36,6 +44,9 @@ WORLD_MAX_ROWS = 80
 QUEST_CLASS = 12
 # shown by /loot data, so it is easy to see which database a client loaded
 SOURCE = {False: "CMaNGOS tbc-db (TBC 2.4.3)", True: "CMaNGOS classic-db (Vanilla 1.12)"}
+SOURCE_OVERLAY = "CMaNGOS classic-db (Vanilla 1.12) + Forever drop counts (Drop Tables) + ForeverDB"
+# creature_template.CreatureTypeFlags: what gathering its corpse takes (skinning when none of these)
+GATHER_FLAGS = ((0x100, "h"), (0x200, "m"), (0x8000, "e"))     # herbalism, mining, engineering
 
 
 def lua_str(s):
@@ -50,7 +61,7 @@ def pack_of(map_id):
     return CONTINENTS.get(map_id, "Instances")
 
 
-def main(sql, addons, vanilla=False):
+def main(sql, addons, vanilla=False, droptables=None, foreverdb=None):
     print("Parsing spawns ...")
     guid_map = {}
     spawn_maps = collections.defaultdict(collections.Counter)       # entry -> {map: count}
@@ -66,7 +77,7 @@ def main(sql, addons, vanilla=False):
 
     print("Parsing templates ...")
     # the vanilla database has no heroic versions, so it has no HeroicEntry column
-    want = ["Entry", "Name", "LootId", "Rank"] + (["HeroicEntry"] if "HeroicEntry" in t.columns(sql, "creature_template") else [])
+    want = ["Entry", "Name", "LootId", "Rank", "SkinningLootId", "CreatureTypeFlags"] + (["HeroicEntry"] if "HeroicEntry" in t.columns(sql, "creature_template") else [])
     tmpl = {r["Entry"]: r for r in t.rows(sql, "creature_template", want)}
     heroic_of = {r["HeroicEntry"]: e for e, r in tmpl.items() if r.get("HeroicEntry")}
     items = {r["entry"]: r for r in t.rows(sql, "item_template", ["entry", "name", "Quality", "class"])}
@@ -96,6 +107,41 @@ def main(sql, addons, vanilla=False):
     for entry, name, n in skipped:
         print("WARNING: skipping npc %d (%s): %d mob-specific drops looks like a corrupted reference dump" % (entry, name, n))
 
+    overlay = None
+    measured = {}
+    if vanilla and droptables and foreverdb:
+        print("Laying the Forever counts over ...")
+        overlay = forever_overlay.Overlay(droptables, foreverdb)
+        world_items = set()
+        for _, world in per_loot.values():
+            world_items.update(world)
+        measured, new_names, stats = overlay.apply(
+            npc_rows, items, lambda i: items.get(i, {}).get("class") == QUEST_CLASS, world_items)
+        for npc, name in new_names.items():
+            tmpl[npc] = {"Entry": npc, "Name": name, "LootId": 0, "Rank": 0, "SkinningLootId": 0, "CreatureTypeFlags": 0}
+        print("  %d chances replaced by Forever's, %d drops added, %d never seen on Forever dropped, %d creatures only Forever has, %d never-implemented rows removed; %d creatures measured"
+              % (stats["replaced"], stats["added"], stats["gone"], stats["new_npcs"], stats["nyi"], len(measured)))
+
+    print("Resolving gathering ...")
+    gather = {}                   # npc -> {item: pct}
+    gather_kind = {}              # npc -> "h" / "m" / "e" (skinning when absent)
+    for entry, r in tmpl.items():
+        lid = r.get("SkinningLootId")
+        g = None
+        if lid:
+            g = {i: p for i, p in loot.gather(lid).items() if i in items and round(p, 2) > 0}
+        if overlay:
+            m = overlay.skinning(entry)
+            if m:
+                g = {i: p for i, p in m.items() if i in items or overlay.item_meta(i) and items.setdefault(i, overlay.item_meta(i))}
+        if g:
+            gather[entry] = g
+            flags = r.get("CreatureTypeFlags") or 0
+            for bit, kind in GATHER_FLAGS:
+                if flags & bit:
+                    gather_kind[entry] = kind
+                    break
+
     print("Writing packs ...")
     suffix = "_Vanilla" if vanilla else ""
     buf = {p: [] for p in PACKS}
@@ -109,6 +155,8 @@ def main(sql, addons, vanilla=False):
             flat.append("%d,%s" % (i, fmt(p)))
             item_ids.add(i)
         line = "d[%d]={%s}" % (entry, ",".join(flat))
+        if entry in measured:
+            line += "\nm[%d]=%d" % (entry, measured[entry])
         maps = spawn_maps.get(entry) or spawn_maps.get(heroic_of.get(entry), None)
         parts = sorted({pack_of(m) for m in maps}) if maps else ["Misc"]
         for p in parts:
@@ -120,7 +168,10 @@ def main(sql, addons, vanilla=False):
         head = ("-- AUTO-GENERATED by tools/generate-from-cmangos.py -- do not edit.\n"
                 "-- Partition: %s. Loot percentages resolved from the CMaNGOS %s (GPL v3).\n"
                 "-- Flat: d[npc]={specificCount,item,pct,...}; the rows past specificCount are world drops.\n"
-                "WhatItDropsFull = WhatItDropsFull or {}\nlocal d = WhatItDropsFull\n\n") % (p, db_name)
+                "WhatItDropsFull = WhatItDropsFull or {}\nlocal d = WhatItDropsFull\n"
+                "%s\n") % (p, db_name, ("-- m[npc]=N: the chances of that creature were measured on WoW: Forever over N looted corpses\n"
+                                       "-- (Drop Tables contributors, https://github.com/valcheffnet/DropTables, CC BY-SA 4.0).\n"
+                                       "WhatItDropsMeasured = WhatItDropsMeasured or {}\nlocal m = WhatItDropsMeasured\n") if measured else "")
         with open(os.path.join(d, "WhatItDrops_%s%s.lua" % (p, suffix)), "w", encoding="utf-8", newline="\n") as f:
             f.write(head + "\n".join(buf[p]) + "\n")
         print("  WhatItDrops_%-16s %5d npcs" % (p, len(buf[p])))
@@ -130,17 +181,20 @@ def main(sql, addons, vanilla=False):
     os.makedirs(data, exist_ok=True)
     out = [
         "-- AUTO-GENERATED by tools/generate-from-cmangos.py -- do not edit.",
-        "-- Item names+quality and creature names from the CMaNGOS %s (GPL v3)." % db_name,
+        "-- Item names+quality and creature names from the CMaNGOS %s (GPL v3)." % db_name
+        + (" Forever-only items and creatures from ForeverDB (GPL v3)." if overlay else ""),
         "-- Retail has its own data (WhatItDrops_Retail); these tables are Classic-only.",
         "if WOW_PROJECT_ID ~= nil and WOW_PROJECT_ID == WOW_PROJECT_MAINLINE then return end",
-        "WhatItDropsDataSource = %s" % lua_str(SOURCE[vanilla]),
+        "WhatItDropsDataSource = %s" % lua_str(SOURCE_OVERLAY if overlay else SOURCE[vanilla]),
         "WhatItDropsItemName = {",
     ]
+    for g in gather.values():
+        item_ids.update(g)
     out += ["[%d]=%s," % (i, lua_str(items[i]["name"])) for i in sorted(item_ids)]
     out += ["}", "WhatItDropsItemQuality = {"]
     out += ["[%d]=%d," % (i, items[i]["Quality"]) for i in sorted(item_ids)]
     out += ["}", "WhatItDropsNpcName = {"]
-    out += ["[%d]=%s," % (e, lua_str(tmpl[e]["Name"])) for e in sorted(npc_rows) if tmpl[e]["Name"]]
+    out += ["[%d]=%s," % (e, lua_str(tmpl[e]["Name"])) for e in sorted(set(npc_rows) | set(gather)) if tmpl[e]["Name"]]
     out += ["}"]
     with open(os.path.join(data, "WhatItDropsItems.lua"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(out) + "\n")
@@ -148,9 +202,13 @@ def main(sql, addons, vanilla=False):
 
     print("Writing bosses ...")
     by_map = collections.defaultdict(set)
+    inst_npcs = collections.defaultdict(set)
     for entry, maps in spawn_maps.items():
         if entry not in npc_rows:
             continue
+        for m in maps:
+            if m not in CONTINENTS:
+                inst_npcs[m].add(entry)
         spec = npc_rows[entry][0]
         best = max((items[i]["Quality"] for i in spec), default=0)
         for m, n in maps.items():
@@ -171,12 +229,28 @@ def main(sql, addons, vanilla=False):
         bosses += len(ids)
         out.append("[%d]={%s}," % (m, ",".join(map(str, ids))))
     out.append("}")
+    # every creature with loot in each instance: in dungeons the client hides which creature is
+    # targeted, so the loot window offers this list instead
+    out.append("WhatItDropsInstanceNpc = {")
+    for m in sorted(inst_npcs):
+        out.append("[%d]={%s}," % (m, ",".join(map(str, sorted(inst_npcs[m])))))
+    out.append("}")
     with open(os.path.join(data, "WhatItDropsBosses.lua"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(out) + "\n")
     print("  %d instance maps, %d bosses" % (len(by_map), bosses))
 
     print("Writing quest items ...")
     quest = sorted(i for i in item_ids if items[i]["class"] == QUEST_CLASS)
+    quests_for = collections.defaultdict(set)
+    for r in t.rows(sql, "quest_template", ["entry", "ReqItemId1", "ReqItemId2", "ReqItemId3", "ReqItemId4"]):
+        for k in ("ReqItemId1", "ReqItemId2", "ReqItemId3", "ReqItemId4"):
+            if r[k]:
+                quests_for[r[k]].add(r["entry"])
+    if overlay:
+        for it, qs in overlay.quest_items().items():
+            quests_for[it].update(qs)
+        for it in list(quests_for):
+            quests_for[it] -= overlay.nyi_quests
     out = [
         "-- AUTO-GENERATED by tools/generate-from-cmangos.py -- do not edit.",
         "-- Item ids that are Quest-class (item_template.class==12). Used to flag quest drops.",
@@ -184,14 +258,60 @@ def main(sql, addons, vanilla=False):
         "if WOW_PROJECT_ID ~= nil and WOW_PROJECT_ID == WOW_PROJECT_MAINLINE then return end",
         "WhatItDropsQuestItem = {",
     ] + ["[%d]=1," % i for i in quest] + ["}"]
+    out += ["-- quest item -> the quests that need it (a drop can be hidden once all of them are done)",
+            "WhatItDropsQuestFor = {"]
+    out += ["[%d]={%s}," % (i, ",".join(map(str, sorted(quests_for[i])))) for i in quest if quests_for.get(i)]
+    out += ["}"]
     with open(os.path.join(data, "WhatItDropsQuestItems.lua"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(out) + "\n")
-    print("  %d quest items" % len(quest))
+    print("  %d quest items, %d with their quests" % (len(quest), sum(1 for i in quest if quests_for.get(i))))
+
+    print("Writing gathering ...")
+    # identical tables (every level-40 beast gives the same leathers) are written once
+    tables, of = {}, {}
+    for entry in sorted(gather):
+        key = tuple(sorted(gather[entry].items(), key=lambda kv: (-kv[1], kv[0])))
+        key = tuple((i, fmt(p)) for i, p in key)
+        of[entry] = tables.setdefault(key, len(tables) + 1)
+    out = [
+        "-- AUTO-GENERATED by tools/generate-from-cmangos.py -- do not edit.",
+        "-- What gathering a corpse gives, from the CMaNGOS %s (GPL v3) skinning tables%s." % (
+            db_name, "; measured on WoW: Forever where enough corpses were skinned (Drop Tables contributors, "
+                     "https://github.com/valcheffnet/DropTables, CC BY-SA 4.0)" if overlay else ""),
+        "-- WhatItDropsSkinTable[t]={item,pct,...}; WhatItDropsSkinOf[npc]=t; WhatItDropsSkinKind[npc]=h/m/e",
+        "-- (herbalism, mining, engineering; skinning when absent).",
+        "if WOW_PROJECT_ID ~= nil and WOW_PROJECT_ID == WOW_PROJECT_MAINLINE then return end",
+        "WhatItDropsSkinTable = {",
+    ]
+    for key, n in sorted(tables.items(), key=lambda kv: kv[1]):
+        out.append("[%d]={%s}," % (n, ",".join("%d,%s" % kv for kv in key)))
+    out += ["}", "WhatItDropsSkinOf = {"]
+    out += ["[%d]=%d," % (e, of[e]) for e in sorted(of)]
+    out += ["}", "WhatItDropsSkinKind = {"]
+    out += ['[%d]="%s",' % (e, gather_kind[e]) for e in sorted(gather_kind)]
+    out += ["}"]
+    with open(os.path.join(data, "WhatItDropsSkinning.lua"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(out) + "\n")
+    print("  %d creatures, %d distinct tables" % (len(of), len(tables)))
+    if overlay:
+        with open(os.path.join(data, "LICENSE-DATA.txt"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(overlay.licence_text())
+        print("  wrote Data/Forever/LICENSE-DATA.txt (credits and notices of the Forever sources)")
     print("Done.")
 
 
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    if len(args) != 2 or any(a.startswith("--") and a != "--vanilla" for a in sys.argv[1:]):
+    argv, args, opts = sys.argv[1:], [], {}
+    while argv:
+        a = argv.pop(0)
+        if a == "--vanilla":
+            opts["vanilla"] = True
+        elif a in ("--droptables", "--foreverdb") and argv:
+            opts[a[2:]] = argv.pop(0)
+        elif a.startswith("--"):
+            sys.exit(__doc__)
+        else:
+            args.append(a)
+    if len(args) != 2 or (("droptables" in opts) != ("foreverdb" in opts)):
         sys.exit(__doc__)
-    main(args[0], args[1], vanilla="--vanilla" in sys.argv)
+    main(args[0], args[1], **opts)

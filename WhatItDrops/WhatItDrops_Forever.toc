@@ -45,6 +45,7 @@ Locales\itIT.lua
 Data\Forever\WhatItDropsItems.lua
 Data\Forever\WhatItDropsBosses.lua
 Data\Forever\WhatItDropsQuestItems.lua
+Data\Forever\WhatItDropsSkinning.lua
 Names.lua
 Theme.lua
 WhatItDrops.lua

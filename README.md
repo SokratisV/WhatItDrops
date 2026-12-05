@@ -7,7 +7,7 @@
 ![WoW](https://img.shields.io/badge/WoW-Retail%20%2F%20Forever%20%2F%20TBC%20Classic-f8b700)
 ![Interface](https://img.shields.io/badge/interface-120100%20%7C%2016001%20%7C%2020505-555)
 
-> **WoW: Forever data.** Forever loads its own database, the CMaNGOS **Vanilla 1.12** one, chosen by its own `_Forever.toc` files; the TBC clients load the TBC one. Forever is Vanilla-based but not identical to the 1.12 server data, so some drop rates and items can still differ from the game. Treat the lists as a guide, not gospel. `/loot data` says which database your client loaded.
+> **WoW: Forever data.** Forever loads its own database, chosen by its own `_Forever.toc` files: the CMaNGOS **Vanilla 1.12** one, with drop rates **measured on WoW: Forever itself** laid over it wherever players have recorded enough kills (from [Drop Tables](https://github.com/valcheffnet/DropTables)), plus the creatures and items only Forever has. The loot window says when a creature's chances were measured on Forever and over how many kills; the rest are still Vanilla's numbers, so treat those as a guide. `/loot data` says which database your client loaded.
 
 > **Client support.** One download runs on **Retail** (interface `120100`), **WoW Forever**
 > (`16001`) and the **TBC Classic / Anniversary** client (`20505`). Forever serves Classic content
@@ -33,7 +33,13 @@ Screenshots: drop images into docs/ and reference them here, e.g.
 - 🔎 **Item and creature browser.** Search by name; click an item to see every creature that
   drops it, or click a creature to open its loot table.
 - 🐉 **Instance boss list.** With no target inside a dungeon or raid, the keybind lists that
-  instance's bosses, each clickable to its loot.
+  instance's bosses, each clickable to its loot. **WoW: Forever hides which creature you target
+  inside instances**, so there the keybind (or `/loot`) lists every creature of the dungeon,
+  bosses first: click the one you are fighting.
+- 🔪 **Skinning.** Under a creature's loot, what skinning its corpse gives (or herbalism, mining
+  or engineering, for the few creatures gathered that way). A box in the loot window turns it off.
+- ✅ **Hide done quests.** An option (in the loot window and the settings) leaves out quest items
+  once every quest that needs them is done.
 - 📜 **Quest loot.** A **"Loot Needed"** button in the quest log shows the items the selected
   quest needs and where they drop. It can be turned off in the settings, made round like a minimap button, or Shift-dragged elsewhere. Quest-class drops are flagged with a yellow **!**.
 - 🎚️ **Chance filter.** Type a minimum and/or maximum chance right in the loot window to hide drops below or above it (for example only the rare ones).
@@ -97,11 +103,18 @@ A small **family of addons**: one always-loaded UI addon plus data packs that lo
 
 - **Classic clients.** Everything comes from the **CMaNGOS** world databases (GPL v3): loot tables
   resolved into plain drop chances, item names and quality, creature names, bosses and quest-item
-  flags. **TBC Classic** uses `cmangos/tbc-db` (TBC 2.4.3); **WoW: Forever** uses
-  `cmangos/classic-db` (Vanilla 1.12), loaded through its own `_Forever.toc` files so each client
-  parses only its own database. These are a server emulator's numbers rather than live
-  measurements, and Forever is Vanilla-based but not identical to the 1.12 server data. Creatures
-  are bucketed into per-continent and per-instance packs using the spawn tables.
+  flags, skinning tables, and which quests need each quest item. **TBC Classic** uses
+  `cmangos/tbc-db` (TBC 2.4.3); **WoW: Forever** uses `cmangos/classic-db` (Vanilla 1.12), loaded
+  through its own `_Forever.toc` files so each client parses only its own database. Both are taken
+  from the projects' current release builds. Creatures are bucketed into per-continent and
+  per-instance packs using the spawn tables.
+- **WoW: Forever on top.** Kill, loot and skinning counts players recorded on Forever
+  ([Drop Tables](https://github.com/valcheffnet/DropTables), which also gathers the Everloot and EG Link
+  counts) replace the Vanilla chances for every creature with at least 20 looted corpses: drops seen
+  there get the measured chance, drops that should have shown up and never did are removed, and
+  drops Vanilla never had are added. Quest items keep the database chance (players without the quest
+  never see them). [ForeverDB](https://github.com/foreverfraddons/forever-db) names the creatures and
+  items only Forever has, adds Forever's quests, and lists what Forever never implemented.
 - **Retail creatures.** Loot and chances come from the **TrinityCore** `TDB` world database
   (GPL v3), covering about 8,400 creatures. It has no loot for current instanced bosses, because
   Retail builds that from the Encounter Journal.
@@ -125,7 +138,12 @@ Bug reports and feature ideas are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md
 
 Distributed under the **GNU General Public License v3.0**; see [LICENSE](LICENSE).
 
-This project incorporates data generated from **cmangos/tbc-db** (GPL v3) and the **TrinityCore**
-TDB (GPL v3); as a derivative work it is necessarily GPL v3. Credit to the **CMaNGOS** project and
-the **TrinityCore** project.
+This project incorporates data generated from **cmangos/tbc-db** and **cmangos/classic-db**
+(GPL v3), the **TrinityCore** TDB (GPL v3) and **ForeverDB** (GPL v3); as a derivative work it is
+necessarily GPL v3. Credit to the **CMaNGOS**, **TrinityCore** and **ForeverDB** projects.
+The WoW: Forever drop counts are from **Forever Drop Tables contributors,
+https://github.com/valcheffnet/DropTables**, under CC BY-SA 4.0 (which may be adapted under the
+GPL v3), and include counts from Blackthornes Farmer (MIT), Efficient Games' EG Link (CC BY 4.0)
+and Everloot (CC BY-SA 4.0); the full credits and notices ship in
+`WhatItDrops/Data/Forever/LICENSE-DATA.txt`.
 The settings window is in the style of **FlareUI** by Malkkav (MIT).

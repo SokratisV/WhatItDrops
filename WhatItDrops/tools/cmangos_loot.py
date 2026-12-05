@@ -37,6 +37,7 @@ def _by_entry(sql, table):
 
 class Loot:
     def __init__(self, sql):
+        self.sql = sql
         self.creature = _by_entry(sql, "creature_loot_template")
         self.reference = _by_entry(sql, "reference_loot_template")
         self._memo = {}
@@ -98,6 +99,15 @@ class Loot:
                             lambda r: self._ref(r, depth + 1))
         self._memo[ref] = res
         return res
+
+    def gather(self, lid, table="skinning_loot_template"):
+        """What gathering a corpse gives (skinning; herbalism, mining and engineering use the same
+        table): item -> percent, references followed, no world split."""
+        cache = self.__dict__.setdefault("_gather", {})
+        if table not in cache:
+            cache[table] = _by_entry(self.sql, table)
+        res = self._process(cache[table].get(lid, []), 0, self._ref)
+        return {i: p * 100.0 for i, p in res.items()}
 
     def for_loot_id(self, lid):
         """-> (specific, world): two dicts item -> percent."""

@@ -103,25 +103,46 @@ removes files the repo no longer has.
 
 ### Classic packs
 
-Download a base dump from the CMaNGOS repos' `Full_DB/` folders and decompress it (the `.sql` files
-are git-ignored): `cmangos/tbc-db` `TBCDB_*.sql.gz` to `tools/cmangos/tbcdb.sql`, and
-`cmangos/classic-db` `ClassicDB_*.sql.gz` to `tools/cmangos/classic/classicdb.sql`. Then:
+Download the CMaNGOS world databases from each repository's **latest release** (rebuilt daily
+with every update applied; the repos' `Full_DB/` files are only refreshed every year or two) and
+unzip them (the `.sql` files are git-ignored):
+
+```
+gh release download latest -R cmangos/tbc-db -p tbc-world-db.zip          # -> tbcmangos.sql     -> tools/cmangos/tbcdb.sql
+gh release download latest -R cmangos/classic-db -p classic-world-db.zip  # -> classicmangos.sql -> tools/cmangos/classic/classicdb.sql
+```
+
+For WoW: Forever, also get the Forever sources (each into its own empty folder):
+
+```
+gh api repos/valcheffnet/DropTables/contents/data/shared.json -H "Accept: application/vnd.github.raw" > shared.json
+gh release download latest -R foreverfraddons/forever-db -p forever.json.gz   # then gunzip
+```
+
+Then:
 
 ```
 python tools/generate-from-cmangos.py tools/cmangos/tbcdb.sql <your AddOns folder>
-python tools/generate-from-cmangos.py tools/cmangos/classic/classicdb.sql <your AddOns folder> --vanilla
+python tools/generate-from-cmangos.py tools/cmangos/classic/classicdb.sql <your AddOns folder> --vanilla --droptables shared.json --foreverdb forever.json
 python tools/localize-tocs.py <your AddOns folder>
 python tools/check-tocs.py <your AddOns folder>
+python tools/test_cmangos_loot.py
+python tools/test_forever_overlay.py
 ```
 
 The first rebuilds the five regional packs (`WhatItDrops_<Region>.lua`) and
-`Data/WhatItDrops{Items,Bosses,QuestItems}.lua`; with `--vanilla` the packs are
+`Data/WhatItDrops{Items,Bosses,QuestItems,Skinning}.lua`; with `--vanilla` the packs are
 `WhatItDrops_<Region>_Vanilla.lua` and the data goes to `Data/Forever/`. A boss is a
-single-spawn creature that drops a rare-or-better item, or a Rank 3 creature. `localize-tocs.py`
-writes the localized TOC lines and the `_Forever.toc` / `_Camelot.toc` variants, and
-`check-tocs.py` loads each client's TOC file list in a fresh Lua state to prove it gets only its
-own database. `tools/cmangos_loot.py` does the loot maths and `python tools/test_cmangos_loot.py`
-checks it against hand-worked examples.
+single-spawn creature that drops a rare-or-better item, or a Rank 3 creature; the bosses file
+also lists every looting creature of each instance (offered in dungeons, where Forever hides the
+target). `QuestItems` says which quests need each quest item, `Skinning` what gathering each corpse
+gives. `--droptables`/`--foreverdb` lay the Forever measurements over the vanilla data
+(`tools/forever_overlay.py` has the rules) and write `Data/Forever/LICENSE-DATA.txt` with the
+credits and notices those sources require; leave them out and the vanilla data is CMaNGOS only.
+`localize-tocs.py` writes the localized TOC lines and the `_Forever.toc` / `_Camelot.toc` variants,
+and `check-tocs.py` loads each client's TOC file list in a fresh Lua state to prove it gets only its
+own database. `tools/cmangos_loot.py` does the loot maths and `test_cmangos_loot.py` checks it
+against hand-worked examples; `test_forever_overlay.py` checks each overlay rule.
 
 ### Retail pack
 

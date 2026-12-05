@@ -44,6 +44,8 @@ local SCHEMA = {
     { key = "keyToggles",        t = "bool" },
     { key = "questButtonStyle",  t = "enum", values = BUTTONSTYLES },
     { key = "showWorldDrops",    t = "bool" },
+    { key = "showGather",        t = "bool" },
+    { key = "hideDoneQuests",    t = "bool" },
     { key = "clearSearchOnOpen", t = "bool" },
     { key = "theme",             t = "enum", values = THEMES },
     { key = "accent",            t = "enum", values = ACCENTS },
