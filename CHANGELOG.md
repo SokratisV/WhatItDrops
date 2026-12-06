@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.7.0] - 2026-12-06
 
 - **Chests, herbs and ore veins in tooltips** (WoW: Forever and TBC). Hovering a treasure chest, a
   herb or a mineral vein adds what it can give to its tooltip, likeliest first, with the chances from
@@ -285,6 +285,7 @@ Initial release as **WhatItDrops**. This is the addon previously published as
 Commands: `/loot` (target lookup), `/loot config`, `/loot browse`, `/fullloot`, and
 `/whatitdrops`.
 
+[1.7.0]: https://github.com/SokratisV/WhatItDrops/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/SokratisV/WhatItDrops/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/SokratisV/WhatItDrops/compare/v1.5.5...v1.6.0
 [1.5.5]: https://github.com/SokratisV/WhatItDrops/compare/v1.5.4...v1.5.5
