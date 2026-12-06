@@ -43,7 +43,10 @@ fdb = {"item": {"800": ["Depleted Windstone", 1, 0], "555": ["Some Quest Thing",
        "npc": {"20": ["Roiling Winds", None, 2, 3, None]},
        "nyi": {"i666": 1, "q9001": 1},
        "qx": {"300": [None, None, None, None, None, None, None, None, None, [555]],
-              "9001": [None, None, None, None, None, None, None, None, None, [555]]},
+              "9001": [None, None, None, None, None, None, None, None, None, [555]],
+              # faction above bit 32 (1 Alliance, 2 Horde), races below it
+              "301": [(1 << 32) | 77], "302": [(2 << 32) | 178], "303": [8], "304": [0], "305": [255]},
+       "loc": {"deDE": {"obj": {"2843": "Ramponierte Truhe"}, "item": {}}, "enUS": {"item": {}}},
        "meta": {"build": "test"}}
 tmp = tempfile.mkdtemp()
 pdt, pfdb = os.path.join(tmp, "dt.json"), os.path.join(tmp, "fdb.json")
@@ -86,6 +89,11 @@ check(sk and abs(sk[2318] - 100.0) < 1e-6 and abs(sk[2934] - 25.0) < 1e-6, "meas
 check(ov.skinning(11) is None, "skinning from 5 corpses was trusted")
 qi = ov.quest_items()
 check(qi.get(555) == {300}, "Forever's quest objectives are wrong (a never-implemented quest must not count): %r" % (qi.get(555),))
+
+check([ov.quest_side(q) for q in (301, 302, 303, 304, 305, 999)] == ["A", "H", "A", None, None, None],
+      "Forever quest factions: %r" % [ov.quest_side(q) for q in (301, 302, 303, 304, 305, 999)])
+check(ov.knows_quest(304) and not ov.knows_quest(999), "knows_quest is wrong")
+check(ov.obj_loc == {"deDE": {2843: "Ramponierte Truhe"}}, "object names by language: %r" % (ov.obj_loc,))
 
 for f in fails:
     print("FAIL", f)

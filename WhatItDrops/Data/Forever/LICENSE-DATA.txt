@@ -54,8 +54,9 @@ chances, with the following laid over it. WhatItDrops as a whole is distributed 
      counts, with names, levels and places from the NPC sightings.
 
 2. ForeverDB (https://github.com/foreverfraddons/forever-db), GNU GPL v3: the names of items and
-   creatures only WoW: Forever has, the item objectives of Forever's quests, and the list of items
-   and quests Forever never implemented (build 2026-12-05).
+   creatures only WoW: Forever has, the item objectives of Forever's quests and which faction
+   each quest is for, the names of objects in each client language, and the list of items and
+   quests Forever never implemented (build 2026-12-05).
 
 World of Warcraft and related names are trademarks of Blizzard Entertainment. WhatItDrops is not
 affiliated with Blizzard Entertainment or with any of the projects above.

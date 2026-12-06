@@ -30,6 +30,21 @@ MIN_SKINNED = 10         # skinned corpses before the measured skinning replaces
 GONE_P = 0.001           # a CMaNGOS drop never seen in that many corpses, at this likelihood or less, is gone
 MIN_PCT = 0.5            # measured drops below this are left out (one lucky drop in many corpses)
 
+ALLIANCE = 1 | 4 | 8 | 64 | 1024     # Human, Dwarf, Night Elf, Gnome, Draenei
+HORDE = 2 | 16 | 32 | 128 | 512      # Orc, Undead, Tauren, Troll, Blood Elf
+
+
+def race_side(mask):
+    """A race mask -> "A" / "H" when only one faction's races are in it, else None (0 and -1 mean all)."""
+    if not mask or mask < 0:
+        return None
+    a, h = mask & ALLIANCE, mask & HORDE
+    if a and not h:
+        return "A"
+    if h and not a:
+        return "H"
+    return None
+
 
 class Overlay:
     def __init__(self, droptables_path, foreverdb_path):
@@ -44,6 +59,9 @@ class Overlay:
         self.nyi_quests = {int(k[1:]) for k in fdb.get("nyi", {}) if k.startswith("q")}
         self.qx = fdb.get("qx", {})
         self.build = (fdb.get("meta") or {}).get("build")
+        # object names in each client language (a chest is found by the name its tooltip shows)
+        self.obj_loc = {loc: {int(e): n for e, n in v["obj"].items() if n}
+                        for loc, v in (fdb.get("loc") or {}).items() if isinstance(v, dict) and v.get("obj")}
 
     # ---- counts of one creature, all group sizes added up
     def counts(self, npc):
@@ -109,6 +127,23 @@ class Overlay:
                     out.setdefault(it, set()).add(q)
         return out
 
+    def quest_side(self, quest):
+        """-> "A" / "H" when Forever's quest is for one faction only, None when for both, or when
+        ForeverDB does not know the quest. qx[q][0] holds the faction (1 Alliance, 2 Horde) above
+        bit 32 and the race mask below it."""
+        row = self.qx.get(str(quest))
+        if not isinstance(row, list) or not row or not isinstance(row[0], int):
+            return None
+        faction = row[0] >> 32
+        if faction == 1:
+            return "A"
+        if faction == 2:
+            return "H"
+        return race_side(row[0] & 0xFFFFFFFF)
+
+    def knows_quest(self, quest):
+        return str(quest) in self.qx
+
     def licence_text(self):
         """The credits and licence notices that must travel with the Forever data."""
         out = [
@@ -139,8 +174,9 @@ class Overlay:
         out += [
             "",
             "2. ForeverDB (https://github.com/foreverfraddons/forever-db), GNU GPL v3: the names of items and",
-            "   creatures only WoW: Forever has, the item objectives of Forever's quests, and the list of items",
-            "   and quests Forever never implemented%s." % (" (build %s)" % self.build if self.build else ""),
+            "   creatures only WoW: Forever has, the item objectives of Forever's quests and which faction",
+            "   each quest is for, the names of objects in each client language, and the list of items and",
+            "   quests Forever never implemented%s." % (" (build %s)" % self.build if self.build else ""),
             "",
             "World of Warcraft and related names are trademarks of Blizzard Entertainment. WhatItDrops is not",
             "affiliated with Blizzard Entertainment or with any of the projects above.",

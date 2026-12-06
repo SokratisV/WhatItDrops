@@ -40,6 +40,12 @@ Screenshots: drop images into docs/ and reference them here, e.g.
   or engineering, for the few creatures gathered that way). A box in the loot window turns it off.
 - ✅ **Hide done quests.** An option (in the loot window and the settings) leaves out quest items
   once every quest that needs them is done.
+- 🧰 **Chests, herbs and ore veins** (Classic clients). Hover one and its tooltip lists what it can
+  give, likeliest first; press the loot keybind while hovering to see the whole list in the loot
+  window. Where one name means different chests in different places (a Battered Chest in Elwynn is
+  not one in the Barrens), the one spawned nearest you is shown.
+- 🛡️ **Only your faction's drops.** Items only the other faction can use, such as the items its
+  quests need, are left out of loot lists (on by default; switch it off in the settings).
 - 📜 **Quest loot.** A **"Loot Needed"** button in the quest log shows the items the selected
   quest needs and where they drop. It can be turned off in the settings, made round like a minimap button, or Shift-dragged elsewhere. Quest-class drops are flagged with a yellow **!**.
 - 🎚️ **Chance filter.** Type a minimum and/or maximum chance right in the loot window to hide drops below or above it (for example only the rare ones).
@@ -75,7 +81,8 @@ Screenshots: drop images into docs/ and reference them here, e.g.
 | `/wid export` / `/wid import` | Copy your whole setup as one line of text, or paste one back. |
 | `/loot journal [boss]` | Retail: say whether the Encounter Journal source is working and what it found. Useful when a boss is missing. |
 
-**Keybind** (default **CTRL-L**, set once and only if that key is free): looks up your target.
+**Keybind** (default **CTRL-L**, set once and only if that key is free): looks up your target,
+or the chest, herb or vein under your mouse.
 With no target inside a dungeon or raid it lists that instance's bosses; otherwise it opens the
 item browser. Rebind it on the Keybinds page. Pressing it again closes the window it opened (unless your target
 changed); that can be switched off on the same page.
@@ -103,7 +110,8 @@ A small **family of addons**: one always-loaded UI addon plus data packs that lo
 
 - **Classic clients.** Everything comes from the **CMaNGOS** world databases (GPL v3): loot tables
   resolved into plain drop chances, item names and quality, creature names, bosses and quest-item
-  flags, skinning tables, and which quests need each quest item. **TBC Classic** uses
+  flags, skinning tables, chest, herb and vein loot with where each one spawns, which quests need
+  each quest item, and which items are for one faction only (their races, or their quests'). **TBC Classic** uses
   `cmangos/tbc-db` (TBC 2.4.3); **WoW: Forever** uses `cmangos/classic-db` (Vanilla 1.12), loaded
   through its own `_Forever.toc` files so each client parses only its own database. Both are taken
   from the projects' current release builds. Creatures are bucketed into per-continent and
@@ -114,7 +122,8 @@ A small **family of addons**: one always-loaded UI addon plus data packs that lo
   there get the measured chance, drops that should have shown up and never did are removed, and
   drops Vanilla never had are added. Quest items keep the database chance (players without the quest
   never see them). [ForeverDB](https://github.com/foreverfraddons/forever-db) names the creatures and
-  items only Forever has, adds Forever's quests, and lists what Forever never implemented.
+  items only Forever has, adds Forever's quests and which faction each one is for, gives the names of
+  chests, herbs and veins in every client language, and lists what Forever never implemented.
 - **Retail creatures.** Loot and chances come from the **TrinityCore** `TDB` world database
   (GPL v3), covering about 8,400 creatures. It has no loot for current instanced bosses, because
   Retail builds that from the Encounter Journal.

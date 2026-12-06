@@ -46,6 +46,8 @@ local SCHEMA = {
     { key = "showWorldDrops",    t = "bool" },
     { key = "showGather",        t = "bool" },
     { key = "hideDoneQuests",    t = "bool" },
+    { key = "hideOtherFaction",  t = "bool" },
+    { key = "objectTooltip",     t = "bool" },
     { key = "clearSearchOnOpen", t = "bool" },
     { key = "theme",             t = "enum", values = THEMES },
     { key = "accent",            t = "enum", values = ACCENTS },

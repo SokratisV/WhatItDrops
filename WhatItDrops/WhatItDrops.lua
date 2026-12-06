@@ -663,6 +663,7 @@ function WhatItDrops_Render()
 	-- The junk/world-drop toggles and the Wowhead link only make sense for an NPC
 	-- loot table; hide them for player-gear and quest-item views.
 	local isNpc = current.id ~= nil
+	local isLoot = isNpc or current.object ~= nil      -- a creature's or a chest's list: chances to filter
 	if not items then
 		for _, r in ipairs(rows) do r:Hide() end
 		if win.filterNote then win.filterNote:Hide() end
@@ -674,12 +675,12 @@ function WhatItDrops_Render()
 		return
 	end
 	win.empty:Hide(); win.scroll:Show()
-	win.check:SetShown(isNpc)
+	win.check:SetShown(isLoot)
 	win.worldCheck:SetShown(isNpc)
 	win.urlBtn:SetShown(isNpc)
-	win.filter:SetShown(isNpc)
+	win.filter:SetShown(isLoot)
 	win.gatherCheck:SetShown(isNpc)
-	win.questCheck:SetShown(isNpc)
+	win.questCheck:SetShown(isLoot)
 	win.gatherCheck:SetChecked(Opt("showGather"))
 	win.questCheck:SetChecked(WhatItDropsDB and WhatItDropsDB.hideDoneQuests or false)
 	for _, box in ipairs({ win.chanceMin, win.chanceMax }) do
@@ -708,8 +709,8 @@ function WhatItDrops_Render()
 		-- look up (quest items unresolved to an ID never resolve — don't churn).
 		if itemID and not link then waiting = true end
 		-- gathering lists are mostly white leathers: the common-loot filter leaves them alone
-		local hidden = isNpc and hideJunk and quality and quality < 2 and not entry.gather
-		if not hidden and isNpc and entry.pct and (entry.pct < lo or entry.pct > hi) then hidden = true end
+		local hidden = isLoot and hideJunk and quality and quality < 2 and not entry.gather
+		if not hidden and isLoot and entry.pct and (entry.pct < lo or entry.pct > hi) then hidden = true end
 		if hidden then filteredOut = filteredOut + 1 end
 		if not hidden and pendingHeader then
 			shown = shown + 1
@@ -1086,6 +1087,27 @@ local function GatherRows(npcID, list)
 	for _, e in ipairs(g) do list[#list + 1] = e end
 end
 
+-- Items only the other faction can use (its races only, or every quest that needs the item is the
+-- other faction's): left out of loot lists while the option is on. The faction is asked once known.
+local mySide
+local function OtherFactionItem(id)
+	if not Opt("hideOtherFaction") then return false end
+	local side = WhatItDropsItemSide and WhatItDropsItemSide[id]
+	if not side then return false end
+	if not mySide then
+		local f = UnitFactionGroup and UnitFactionGroup("player")
+		mySide = (f == "Alliance" and "A") or (f == "Horde" and "H") or nil
+		if not mySide then return false end
+	end
+	return side ~= mySide
+end
+WhatItDrops_OtherFactionItem = OtherFactionItem      -- for the offline tests
+
+-- Drops a list leaves out whatever the creature or chest: done quests' items, the other faction's.
+local function Skip(id, hideDone)
+	return (hideDone and IsQuestItem(id) and QuestItemDone(id)) or OtherFactionItem(id)
+end
+
 local function BuildList(npcID)
 	local arr = WhatItDropsFull and WhatItDropsFull[npcID]
 	local list = {}
@@ -1099,7 +1121,7 @@ local function BuildList(npcID)
 		local hideDone = WhatItDropsDB and WhatItDropsDB.hideDoneQuests
 		for k = 0, maxPairs - 1 do
 			local id = arr[2 + 2 * k]
-			if not (hideDone and IsQuestItem(id) and QuestItemDone(id)) then
+			if not Skip(id, hideDone) then
 				loot[#loot + 1] = { id = id, pct = arr[3 + 2 * k] }
 			end
 		end
@@ -1112,9 +1134,190 @@ end
 
 -- Rebuild the current NPC's list (needed when a toggle changes *which* items are
 -- included, e.g. world drops) and redraw. Global so the toggles/Settings can call it.
-function WhatItDrops_Refresh()
-	if current.id then current.items = BuildList(current.id) end
+----------------------------------------------------------------------
+-- Chests, herbs and ore veins
+----------------------------------------------------------------------
+-- The client says only which name the hovered object has, so containers are found by name
+-- (WhatItDropsObjects.lua). The client's own spelling is looked up through WhatItDropsObjAlias.
+-- A name whose objects give different loot in different places lists where each one spawns,
+-- and the one nearest the player wins.
+local function ObjectKey(name)
+	if IsSecret(name) or type(name) ~= "string" or not WhatItDropsObject then return nil end
+	if WhatItDropsObject[name] then return name end
+	local en = WhatItDropsObjAlias and WhatItDropsObjAlias[name]
+	if en and WhatItDropsObject[en] then return en end
+end
+
+-- Where the player stands, in the database's world coordinates, and on which map. UnitPosition
+-- first; the map position turned into world coordinates when the client keeps that to itself.
+local function Readable(...)
+	for i = 1, select("#", ...) do
+		local v = select(i, ...)
+		if v == nil or IsSecret(v) then return false end
+	end
+	return true
+end
+local function PlayerWorldPos()
+	if UnitPosition then
+		local x, y, _, map = UnitPosition("player")
+		if Readable(x, y) then return x, y, Readable(map) and map or nil end
+	end
+	local cmap = C_Map
+	if cmap and cmap.GetBestMapForUnit and cmap.GetPlayerMapPosition and cmap.GetWorldPosFromMapPos then
+		local ok, x, y, map = pcall(function()
+			local ui = cmap.GetBestMapForUnit("player")
+			local pos = ui and cmap.GetPlayerMapPosition(ui, "player")
+			if not pos then return end
+			local cont, world = cmap.GetWorldPosFromMapPos(ui, pos)
+			if not world then return end
+			local wx, wy = world:GetXY()
+			return wx, wy, cont
+		end)
+		if ok and Readable(x, y) then return x, y, Readable(map) and map or nil end
+	end
+end
+
+local function ObjectTable(key)
+	local v = WhatItDropsObject[key]
+	if type(v) ~= "table" then return v end
+	local px, py, pmap = PlayerWorldPos()
+	local map = pmap or select(8, GetInstanceInfo())
+	local best, bestD, onMap
+	for _, g in ipairs(v) do
+		if g[2] == map then
+			onMap = onMap or g[1]
+			if px then
+				for k = 3, #g - 1, 2 do
+					local dx, dy = g[k] - px, g[k + 1] - py
+					local d = dx * dx + dy * dy
+					if not bestD or d < bestD then best, bestD = g[1], d end
+				end
+			end
+		end
+	end
+	return best or onMap or v[1][1]            -- the places come most-spawned first
+end
+
+local function ObjectList(t)
+	local arr = t and WhatItDropsObjLoot and WhatItDropsObjLoot[t]
+	if not arr then return nil end
+	local hideDone = WhatItDropsDB and WhatItDropsDB.hideDoneQuests
+	local list = {}
+	for k = 1, #arr - 1, 2 do                    -- already sorted by chance
+		if not Skip(arr[k], hideDone) then list[#list + 1] = { id = arr[k], pct = arr[k + 1] } end
+	end
+	return list
+end
+WhatItDrops_ObjectList = function(name)          -- for the offline tests
+	local key = ObjectKey(name)
+	return key and ObjectList(ObjectTable(key))
+end
+
+local function ShowObject(key, shownName)
+	local f = GetWindow()
+	current.id, current.name, current.questKey = nil, shownName or key, nil
+	current.player, current.unit, current.inspectGUID, current.journal = false, nil, nil, nil
+	current.object, current.objectTable = key, ObjectTable(key)
+	current.items = ObjectList(current.objectTable)
+	f.source:SetText(L["Loot: drop chances (CMaNGOS database)"])
+	f.check:SetChecked(WhatItDropsDB and WhatItDropsDB.hideJunk or false)
+	f.title:SetText(shownName or key)
+	f.empty:SetText(L["Nothing is listed for this object."])
+	f.url:SetText("")
+	f.url:Hide()
+	f:Show()
 	WhatItDrops_Render()
+end
+
+function WhatItDrops_Refresh()
+	if current.id then
+		current.items = BuildList(current.id)
+	elseif current.object then
+		current.items = ObjectList(current.objectTable)
+	end
+	WhatItDrops_Render()
+end
+
+-- What the hovered object gives, at the foot of its tooltip: the likeliest few, then how many more.
+local TIP_ROWS = 8
+local hovered                          -- { key =, name = } of the object whose tooltip was last filled
+local function AddObjectLines(tooltip, name)
+	if not Opt("objectTooltip") then return false end
+	local key = ObjectKey(name)
+	if not key then return false end
+	hovered = { key = key, name = name }
+	local list = ObjectList(ObjectTable(key))
+	if not list or #list == 0 then return false end
+	local ar, ag, ab = AccentRGB()
+	tooltip:AddLine("WhatItDrops", ar, ag, ab)
+	local shown = 0
+	for _, e in ipairs(list) do
+		if shown >= TIP_ROWS then break end
+		shown = shown + 1
+		local r, g, b = QualityRGB(ItemQuality(e.id))
+		local icon = ItemIcon(e.id) or FALLBACK_ICON
+		tooltip:AddDoubleLine(("|T%s:14:14|t %s"):format(icon, ItemName(e.id)),
+			(e.pct >= 1 and "%.1f%%" or "%.2f%%"):format(e.pct), r or 1, g or 1, b or 1, 1, 1, 1)
+	end
+	if #list > shown then
+		local bind = GetBindingKey and GetBindingKey("WHATITDROPS_FULLLOOKUP")
+		local more = bind and L["+%d more: %s lists them all"]:format(#list - shown, (GetBindingText and GetBindingText(bind)) or bind)
+			or L["+%d more"]:format(#list - shown)
+		tooltip:AddLine(more, 0.6, 0.6, 0.6)
+	end
+	return true
+end
+WhatItDrops_AddObjectLines = AddObjectLines      -- for the offline tests
+
+-- Is the tooltip still showing the object we filled it for? (Then the loot key opens its list.)
+local function HoveredObject()
+	if not hovered or not GameTooltip:IsShown() then return nil end
+	local text = GameTooltipTextLeft1 and GameTooltipTextLeft1:GetText()
+	if IsSecret(text) or text ~= hovered.name then return nil end
+	return hovered
+end
+
+local function PublicTable(v)
+	return type(v) == "table" and not IsSecret(v) and not (_G.issecrettable and _G.issecrettable(v))
+end
+
+-- Clients that build tooltips from data (Forever, Retail) say when an object's tooltip is built;
+-- the older Classic ones only draw it, so there the tooltip is watched while it is up (one string
+-- compare a frame; the work runs only when a new name shows).
+local function HookObjectTooltips()
+	if not GameTooltip then return end
+	GameTooltip:HookScript("OnHide", function() hovered = nil end)
+	local T = _G.TooltipDataProcessor
+	if type(GameTooltip.GetPrimaryTooltipData) == "function" and T and T.AddTooltipPostCall
+		and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Object then
+		local filled = false
+		GameTooltip:HookScript("OnTooltipCleared", function() filled = false end)
+		T.AddTooltipPostCall(Enum.TooltipDataType.Object, function(tooltip, data)
+			if tooltip ~= GameTooltip or filled or not WhatItDropsObject then return end
+			if tooltip.IsForbidden and tooltip:IsForbidden() then return end
+			if not PublicTable(data) or not PublicTable(data.lines) or not PublicTable(data.lines[1]) then return end
+			local primary = tooltip:GetPrimaryTooltipData()
+			if not PublicTable(primary) or primary ~= data then return end    -- an appended block, not the object
+			if AddObjectLines(tooltip, data.lines[1].leftText) then filled = true end
+			-- Blizzard shows the tooltip again after the post-calls, which sizes it to the new lines.
+		end)
+		return
+	end
+	local lastName, lastCount
+	GameTooltip:HookScript("OnHide", function() lastName = nil end)
+	GameTooltip:HookScript("OnUpdate", function(self)
+		if not WhatItDropsObject then return end
+		local text = GameTooltipTextLeft1 and GameTooltipTextLeft1:GetText()
+		if text == nil or IsSecret(text) then return end
+		local n = self:NumLines()
+		if text == lastName and n >= lastCount then return end      -- nothing new (or our lines are still there)
+		lastName, lastCount = text, n
+		if self:GetUnit() or self:GetItem() or self:GetSpell() then return end   -- a creature's, an item's, a spell's
+		if AddObjectLines(self, text) then
+			self:Show()                                  -- resize to the new lines
+			lastCount = self:NumLines()
+		end
+	end)
 end
 
 local function ShowNPC(npcID, npcName)
@@ -1129,6 +1332,7 @@ local function ShowNPC(npcID, npcName)
 	local f = GetWindow()
 	current.id, current.name, current.questKey = npcID, npcName, nil
 	current.player, current.unit, current.inspectGUID = false, nil, nil
+	current.object = nil
 	current.items = BuildList(npcID)
 	local measured = WhatItDropsMeasured and WhatItDropsMeasured[npcID]
 	if measured then
@@ -1150,6 +1354,7 @@ ShowJournal = function(rec)
 	local f = GetWindow()
 	current.id, current.name, current.questKey = nil, rec.name, nil
 	current.player, current.unit, current.inspectGUID = false, nil, nil
+	current.object = nil
 	current.journal = rec
 	JournalSelect(rec)
 	local items = ReadJournalLoot()
@@ -1220,6 +1425,7 @@ local function ShowPlayer(unit)
 	local f = GetWindow()
 	current.id, current.name, current.questKey = nil, UnitName(unit), nil
 	current.player, current.unit, current.inspectGUID = true, unit, UnitGUID(unit)
+	current.object = nil
 	current.items = CollectGear(unit)
 	f.source:SetText(L["Equipped gear"] .. "  |cff888888(" .. L["click = source, Ctrl-click = preview"] .. ")|r")
 	f.title:SetText((current.name or L["Player"]) .. "  |cff888888(" .. L["gear"] .. ")|r")
@@ -1349,6 +1555,7 @@ function WhatItDrops_ShowQuest()
 	local idx, title, isHeader = SelectedQuestInfo()
 	current.id, current.name = nil, title
 	current.player, current.unit, current.inspectGUID = false, nil, nil
+	current.object = nil
 	current.items = (idx and not isHeader) and CollectQuestItems(idx) or nil
 	current.questKey = (idx and not isHeader) and idx or nil     -- lets the view fill in as item names arrive
 	f.source:SetText(L["Items this quest needs"] .. "  |cff888888(" .. L["click = who drops it"] .. ")|r")
@@ -1992,6 +2199,8 @@ local function SeedDB()
 	if WhatItDropsDB.showWorldDrops == nil then WhatItDropsDB.showWorldDrops = true end
 	if WhatItDropsDB.showGather == nil then WhatItDropsDB.showGather = true end
 	if WhatItDropsDB.hideDoneQuests == nil then WhatItDropsDB.hideDoneQuests = false end
+	if WhatItDropsDB.hideOtherFaction == nil then WhatItDropsDB.hideOtherFaction = true end
+	if WhatItDropsDB.objectTooltip == nil then WhatItDropsDB.objectTooltip = true end
 	if WhatItDropsDB.theme == nil then WhatItDropsDB.theme = "flare" end
 	-- The default look changed from Blizzard's dialog to FlareUI's. "blizzard" was seeded for
 	-- everyone, so it cannot be told from a choice: move it over once, then leave the choice alone.
@@ -2079,6 +2288,7 @@ driver:SetScript("OnEvent", function(self, event, arg1)
 		WhatItDrops_UpdateListeners()             -- the auto-show setting may only be known now
 		CreateQuestLogButton()
 		CreateMinimapButton()
+		HookObjectTooltips()
 		WhatItDrops_UpdateKeyWatch()
 		-- Apply the default keybind (CTRL-L) once, and only if the action is
 		-- unbound and CTRL-L isn't already taken — never clobber the user.
@@ -2375,8 +2585,14 @@ local function KeyToggles()
 end
 
 function WhatItDrops_DoBinding()
-	-- Mouseover (if enabled) or target: a player shows gear, a creature shows
-	-- loot; anything else opens the browser.
+	-- A chest (herb, vein) under the mouse shows what it gives. Otherwise mouseover (if enabled)
+	-- or target: a player shows gear, a creature shows loot; anything else opens the browser.
+	local obj = HoveredObject()
+	if obj then
+		if KeyToggles() and win and win:IsShown() and current.object == obj.key then win:Hide(); return end
+		ShowObject(obj.key, obj.name)
+		return
+	end
 	local unit = ResolveUnit()
 	local npc, why
 	if UnitExists(unit) and not UnitIsPlayer(unit) then npc, why = GetNpcID(unit) end

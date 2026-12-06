@@ -46,6 +46,7 @@ Data\WhatItDropsItems.lua
 Data\WhatItDropsBosses.lua
 Data\WhatItDropsQuestItems.lua
 Data\WhatItDropsSkinning.lua
+Data\WhatItDropsObjects.lua
 Names.lua
 Theme.lua
 WhatItDrops.lua

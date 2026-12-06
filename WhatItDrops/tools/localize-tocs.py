@@ -54,7 +54,7 @@ def forever_variant(folder, is_main):
     for line in src.replace("\r\n", "\n").split("\n"):
         if line.startswith("## Interface:"):
             line = "## Interface: 16001"
-        elif is_main and re.match(r"Data\\WhatItDrops(Items|Bosses|QuestItems|Skinning)\.lua$", line.strip()):
+        elif is_main and re.match(r"Data\\WhatItDrops(Items|Bosses|QuestItems|Skinning|Objects)\.lua$", line.strip()):
             line = "Data\\Forever\\" + line.strip()[len("Data\\"):]
         elif not is_main and line.strip() == folder + ".lua":
             line = folder + "_Vanilla.lua"

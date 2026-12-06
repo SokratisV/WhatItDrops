@@ -291,6 +291,18 @@ end
 WOW_PROJECT_MAINLINE, WOW_PROJECT_CLASSIC = 1, 2
 WOW_PROJECT_ID = (CLIENT == "forever") and WOW_PROJECT_CLASSIC or WOW_PROJECT_MAINLINE
 issecretvalue = function(v) return v == "<<secret>>" end
+-- Forever (like Retail) builds tooltips from data and tells addons through TooltipDataProcessor;
+-- the Classic run of this harness stands for the clients that don't (the tooltip is watched instead)
+POSTCALLS = {}
+if CLIENT == "forever" then
+	Enum = { TooltipDataType = { Item = 0, Unit = 2, Object = 33 } }
+	TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn)
+		POSTCALLS[kind] = POSTCALLS[kind] or {}
+		table.insert(POSTCALLS[kind], fn)
+	end }
+end
+function UnitFactionGroup() return FACTION end           -- nil until a test picks a side
+function UnitPosition() return POS_X, POS_Y, 0, POS_MAP end
 function GetInstanceInfo() return "World", "none", 0, "", 0, 0, false, 530 end
 function IsInInstance() return false end
 local boundKey = {}
@@ -1478,6 +1490,180 @@ local function featureTests()
 	if win then win:Hide() end
 end
 
+-- ---------------------------------------------------------------- 1.7.0: chests in tooltips, the other faction's drops
+local function objectTests()
+	local function chk(c, m) if not c then fails = fails + 1; note("FAIL [chests] " .. m) end end
+	local L = NS.L
+	unit.guid, unit.player, unit.name = "Creature-0-0-0-0-1234-0000", false, "Moroes"
+	WhatItDropsDB.minPct, WhatItDropsDB.maxPct, WhatItDropsDB.hideJunk, WhatItDropsDB.showWorldDrops = 0, 100, false, true
+	local saved = { WhatItDropsObject, WhatItDropsObjLoot, WhatItDropsObjAlias, WhatItDropsItemSide, WhatItDropsSkinOf }
+	WhatItDropsSkinOf = {}
+	WhatItDropsObjLoot = {
+		[1] = { 1001, 60, 1003, 30, 1002, 10, 1004, 5, 1005, 4, 1006, 3, 1000, 2, 1007, 1, 2001, 0.5, 2002, 0.25 },
+		[2] = { 1003, 100 }, [3] = { 1006, 100 }, [4] = { 1004, 100 },
+	}
+	-- Copper Vein: table 2 near (100,100) and (5000,5000) on map 0, table 3 near (900,900) on map 0,
+	-- table 4 alone on map 1 (no points needed there)
+	WhatItDropsObject = { ["Battered Chest"] = 1, ["Copper Vein"] = { { 2, 0, 100, 100, 5000, 5000 }, { 3, 0, 900, 900 }, { 4, 1 } } }
+	WhatItDropsObjAlias = { ["Ramponierte Truhe"] = "Battered Chest" }
+	WhatItDropsItemSide = nil
+
+	-- a tooltip that records its lines
+	local lines = {}
+	local first = CreateFrame("FontString")
+	local realLeft1 = GameTooltipTextLeft1
+	GameTooltipTextLeft1 = first
+	rawset(GameTooltip, "AddLine", function(_, t) lines[#lines + 1] = t end)
+	rawset(GameTooltip, "AddDoubleLine", function(_, l, r) lines[#lines + 1] = l .. " | " .. r end)
+	rawset(GameTooltip, "NumLines", function() return 1 + #lines end)
+	rawset(GameTooltip, "GetOwner", function() return UIParent end)
+	local tipUnit
+	rawset(GameTooltip, "GetUnit", function() return tipUnit end)
+	rawset(GameTooltip, "GetItem", function() return nil end)
+	rawset(GameTooltip, "GetSpell", function() return nil end)
+	local usesData = CLIENT == "forever"
+	chk(usesData == (POSTCALLS[33] ~= nil), "the object tooltip did not use the client's tooltip data where it has it")
+	local function draw(name)          -- the client (re)draws the tooltip of what is under the mouse
+		if usesData then                 -- a rebuild starts from an empty tooltip
+			for k in pairs(lines) do lines[k] = nil end
+			for _, h in ipairs(GameTooltip.__hooks.OnTooltipCleared or {}) do h(GameTooltip) end
+			local data = { type = 33, lines = { { leftText = name } } }
+			rawset(GameTooltip, "GetPrimaryTooltipData", function() return data end)
+			for _, fn in ipairs(POSTCALLS[33] or {}) do fn(GameTooltip, data) end
+			for _, fn in ipairs(POSTCALLS[33] or {}) do fn(GameTooltip, data) end     -- a second post-call in the same build
+		end
+		for _, h in ipairs(GameTooltip.__hooks.OnUpdate or {}) do h(GameTooltip, 0.01) end
+	end
+	local function hover(name)
+		GameTooltip.__shown = true; GameTooltip:Hide()
+		for k in pairs(lines) do lines[k] = nil end
+		first:SetText(name)
+		GameTooltip.__shown = true
+		draw(name)
+	end
+	local function has(sub)
+		for _, l in ipairs(lines) do if type(l) == "string" and l:find(sub, 1, true) then return true end end
+		return false
+	end
+
+	hover("Battered Chest")
+	chk(lines[1] == "WhatItDrops", "a chest's tooltip got no WhatItDrops block: " .. tostring(lines[1]))
+	chk(#lines == 10, "the tooltip should list 8 drops and a 'more' line, it has " .. #lines .. " lines")
+	chk(lines[2] and lines[2]:find("60.0%", 1, true) ~= nil, "the likeliest drop is not first: " .. tostring(lines[2]))
+	chk(lines[10] and lines[10]:find("CTRL-L", 1, true) ~= nil and lines[10]:find("2", 1, true) ~= nil,
+		"the 'more' line does not say how many or which key: " .. tostring(lines[10]))
+	local n = #lines
+	draw("Battered Chest")
+	chk(#lines == n, "drawing the same tooltip again lost the lines or added them twice: " .. #lines)
+	hover("Ramponierte Truhe")
+	chk(lines[1] == "WhatItDrops", "the client's own name of a chest was not recognised")
+	hover("Mailbox")
+	chk(#lines == 0, "an unknown object got lines")
+	hover("<<secret>>")
+	chk(#lines == 0, "a secret tooltip got lines")
+	if not usesData then
+		tipUnit = "mouseover"
+		hover("Battered Chest")
+		chk(#lines == 0, "a unit's tooltip with a chest's name got lines")
+		tipUnit = nil
+	end
+	WhatItDropsDB.objectTooltip = false
+	hover("Battered Chest")
+	chk(#lines == 0, "the tooltip lines ignored the option")
+	WhatItDropsDB.objectTooltip = true
+
+	-- one name, different loot in different places: the nearest spawn wins
+	local function firstOf(name) local l = WhatItDrops_ObjectList(name); return l and l[1] and l[1].id end
+	local realInfo = GetInstanceInfo
+	POS_X, POS_Y, POS_MAP = 880, 905, 0
+	chk(firstOf("Copper Vein") == 1006, "next to the (900,900) vein the list was not its own: " .. tostring(firstOf("Copper Vein")))
+	POS_X, POS_Y = 4900, 5100
+	chk(firstOf("Copper Vein") == 1003, "next to the (5000,5000) vein the list was not its own")
+	POS_X, POS_Y, POS_MAP = 7, 7, 1
+	chk(firstOf("Copper Vein") == 1004, "on a map where one kind spawns, that kind was not taken")
+	POS_X, POS_Y, POS_MAP = "<<secret>>", "<<secret>>", nil
+	GetInstanceInfo = function() return "Kalimdor", "none", 0, "", 0, 0, false, 1 end
+	chk(firstOf("Copper Vein") == 1004, "without a position the map did not decide")
+	local realMap = C_Map
+	C_Map = { GetBestMapForUnit = function() return 1429 end, GetPlayerMapPosition = function() return {} end,
+		GetWorldPosFromMapPos = function() return 0, { GetXY = function() return 890, 890 end } end }
+	chk(firstOf("Copper Vein") == 1006, "the map position was not used when the client hides UnitPosition")
+	C_Map = realMap
+	GetInstanceInfo = function() return "Somewhere", "none", 0, "", 0, 0, false, 530 end
+	chk(firstOf("Copper Vein") == 1003, "on a map with none of them, the most common one was not taken")
+	GetInstanceInfo = realInfo
+	POS_X, POS_Y, POS_MAP = nil, nil, nil
+
+	-- the key over a chest opens its list; again closes it; with nothing hovered it is the target again
+	local win = _G.WhatItDropsFrame
+	if win then win:Hide() end
+	local function shown()
+		win = _G.WhatItDropsFrame
+		local ids = {}
+		for _, f in ipairs(frames) do
+			local id = rawget(f, "itemID")
+			if f.__kind == "Button" and win and f.__parent == win.content and f.__shown and id then ids[#ids + 1] = id end
+		end
+		table.sort(ids)
+		return table.concat(ids, ",")
+	end
+	hover("Battered Chest")
+	try("key over a chest", WhatItDrops_DoBinding)
+	win = _G.WhatItDropsFrame
+	chk(win and win.__shown and win.title.__text == "Battered Chest", "the key over a chest did not open its list: " .. tostring(win and win.title.__text))
+	chk(shown() == "1000,1001,1002,1003,1004,1005,1006,1007,2001,2002", "the chest's window lists " .. shown())
+	chk(win and win.filter.__shown and win.check.__shown and not win.worldCheck.__shown and not win.gatherCheck.__shown,
+		"a chest's window shows the creature-only boxes or hides the filters")
+	WhatItDropsDB.minPct = 5; try("refresh", WhatItDrops_Refresh)
+	chk(shown() == "1001,1002,1003,1004", "the chance filter did not apply to a chest: " .. shown())
+	WhatItDropsDB.minPct = 0; try("refresh", WhatItDrops_Refresh)
+	chk(win.title.__text == "Battered Chest", "a refresh turned the chest's window into something else")
+	-- a setting that changes which drops are in the list rebuilds the chest's list too
+	local savedQI, savedQF, realQL = WhatItDropsQuestItem, WhatItDropsQuestFor, C_QuestLog.IsQuestFlaggedCompleted
+	WhatItDropsQuestItem, WhatItDropsQuestFor = { [1001] = true }, { [1001] = { 501 } }
+	C_QuestLog.IsQuestFlaggedCompleted = function() return true end
+	WhatItDropsDB.hideDoneQuests = true; try("refresh", WhatItDrops_Refresh)
+	chk(shown():find("1001", 1, true) == nil and shown():find("1003", 1, true) ~= nil, "a refresh of the chest's window did not rebuild its list: " .. shown())
+	WhatItDropsDB.hideDoneQuests = false
+	WhatItDropsQuestItem, WhatItDropsQuestFor, C_QuestLog.IsQuestFlaggedCompleted = savedQI, savedQF, realQL
+	try("refresh", WhatItDrops_Refresh)
+	try("key over the same chest", WhatItDrops_DoBinding)
+	chk(not win.__shown, "the key did not close the chest's window again")
+	-- the tooltip moved on to something else without closing (a creature's, say): no chest any more
+	hover("Battered Chest")
+	first:SetText("Moroes")
+	try("key after the tooltip moved on", WhatItDrops_DoBinding)
+	chk(win.__shown and tostring(win.title.__text):find("Moroes", 1, true) ~= nil, "the key opened a chest the tooltip no longer shows")
+	win:Hide()
+	GameTooltip:Hide()
+	try("key with nothing hovered", WhatItDrops_DoBinding)
+	chk(win.__shown and tostring(win.title.__text):find("Moroes", 1, true) ~= nil, "after the tooltip closed the key did not show the target")
+
+	-- the other faction's items: left out once the player's faction is known, unless switched off
+	WhatItDropsItemSide = { [1001] = "H", [1003] = "A" }
+	FACTION = nil
+	try("refresh", WhatItDrops_Refresh)
+	chk(shown():find("1001", 1, true) ~= nil, "an item was hidden before the player's faction was known")
+	FACTION = "Alliance"
+	chk(WhatItDropsDB.hideOtherFaction == true, "hiding the other faction's drops is not on by default")
+	try("refresh", WhatItDrops_Refresh)
+	chk(shown() == "1002,1003,1004,1005,1006", "an Alliance player's list is " .. shown())
+	hover("Battered Chest")
+	chk(lines[1] == "WhatItDrops" and not has("60.0%"), "the chest tooltip listed a Horde-only item")
+	WhatItDropsDB.hideOtherFaction = false
+	try("refresh", WhatItDrops_Refresh)
+	chk(shown():find("1001", 1, true) ~= nil, "the other faction's item stayed hidden with the option off")
+	WhatItDropsDB.hideOtherFaction = true
+
+	GameTooltip:Hide()
+	for _, k in ipairs({ "AddLine", "AddDoubleLine", "NumLines", "GetOwner", "GetUnit", "GetItem", "GetSpell", "GetPrimaryTooltipData" }) do
+		rawset(GameTooltip, k, nil)
+	end
+	GameTooltipTextLeft1 = realLeft1
+	WhatItDropsObject, WhatItDropsObjLoot, WhatItDropsObjAlias, WhatItDropsItemSide, WhatItDropsSkinOf = unpack(saved, 1, 5)
+	if win then win:Hide() end
+end
+
 if WhatItDropsDB then
 	try("loot window", lootWindow)
 	try("keys", keyTests)
@@ -1485,6 +1671,7 @@ if WhatItDropsDB then
 	try("quest button", questButtonTests)
 	try("names", nameTests)
 	try("1.6 features", featureTests)
+	try("chests and faction", objectTests)
 	try("profile engine", profileTests)
 	try("options window", optionsWindow)
 	try("profile UI", profileUI)

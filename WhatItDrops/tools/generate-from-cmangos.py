@@ -19,8 +19,9 @@ Writes, under <AddOns dir> (TOCs are never touched):
   WhatItDrops/Data/WhatItDrops{Items,Bosses,QuestItems,Skinning}.lua   (vanilla: Data/Forever/...)
     Bosses also lists every looting creature of each instance (the loot window offers that list in
     dungeons, where the client hides which creature is targeted); QuestItems says which quests
-    need each quest item (to hide a drop once its quests are done); Skinning is what skinning,
-    herbalism, mining or engineering a corpse gives.
+    need each quest item (to hide a drop once its quests are done) and which items are for one
+    faction only; Skinning is what skinning, herbalism, mining or engineering a corpse gives.
+  WhatItDrops/Data/WhatItDropsObjects.lua   what chests, herbs and veins give (cmangos_objects.py)
 
 WoW: Forever (--vanilla) can be laid over with what was measured on Forever itself, see
 forever_overlay.py:  --droptables <Drop Tables data/shared.json>  --foreverdb <ForeverDB forever.json>
@@ -33,6 +34,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cmangos_loot  # noqa: E402
+import cmangos_objects  # noqa: E402
 import forever_overlay  # noqa: E402
 import tdbparse as t  # noqa: E402
 
@@ -80,7 +82,7 @@ def main(sql, addons, vanilla=False, droptables=None, foreverdb=None):
     want = ["Entry", "Name", "LootId", "Rank", "SkinningLootId", "CreatureTypeFlags"] + (["HeroicEntry"] if "HeroicEntry" in t.columns(sql, "creature_template") else [])
     tmpl = {r["Entry"]: r for r in t.rows(sql, "creature_template", want)}
     heroic_of = {r["HeroicEntry"]: e for e, r in tmpl.items() if r.get("HeroicEntry")}
-    items = {r["entry"]: r for r in t.rows(sql, "item_template", ["entry", "name", "Quality", "class"])}
+    items = {r["entry"]: r for r in t.rows(sql, "item_template", ["entry", "name", "Quality", "class", "AllowableRace", "bonding", "startquest"])}
 
     print("Resolving loot ...")
     loot = cmangos_loot.Loot(sql)
@@ -142,6 +144,18 @@ def main(sql, addons, vanilla=False, droptables=None, foreverdb=None):
                     gather_kind[entry] = kind
                     break
 
+    print("Resolving containers ...")
+    obj_tmpl, obj_spawns = cmangos_objects.read(sql)
+    nyi = overlay.nyi_items if overlay else set()
+
+    def obj_loot_of(lid):
+        g = loot.gather(lid, "gameobject_loot_template")
+        return {i: p for i, p in g.items() if i in items and i not in nyi and round(p, 2) > 0}
+    obj_loot = cmangos_objects.resolve(obj_tmpl, obj_loot_of)
+    tables, obj_by_name = cmangos_objects.index(obj_tmpl, obj_loot, obj_spawns)
+    obj_alias = cmangos_objects.localized(obj_tmpl, obj_loot, obj_spawns, overlay.obj_loc, tables) if overlay else {}
+    obj_tables = tables.list
+
     print("Writing packs ...")
     suffix = "_Vanilla" if vanilla else ""
     buf = {p: [] for p in PACKS}
@@ -189,6 +203,8 @@ def main(sql, addons, vanilla=False, droptables=None, foreverdb=None):
         "WhatItDropsItemName = {",
     ]
     for g in gather.values():
+        item_ids.update(g)
+    for g in obj_tables:
         item_ids.update(g)
     out += ["[%d]=%s," % (i, lua_str(items[i]["name"])) for i in sorted(item_ids)]
     out += ["}", "WhatItDropsItemQuality = {"]
@@ -242,15 +258,32 @@ def main(sql, addons, vanilla=False, droptables=None, foreverdb=None):
     print("Writing quest items ...")
     quest = sorted(i for i in item_ids if items[i]["class"] == QUEST_CLASS)
     quests_for = collections.defaultdict(set)
-    for r in t.rows(sql, "quest_template", ["entry", "ReqItemId1", "ReqItemId2", "ReqItemId3", "ReqItemId4"]):
+    quests_using = collections.defaultdict(set)       # also the items a quest has you collect on the way
+    races = {}
+    src = ["ReqSourceId1", "ReqSourceId2", "ReqSourceId3", "ReqSourceId4"]
+    for r in t.rows(sql, "quest_template", ["entry", "RequiredRaces", "ReqItemId1", "ReqItemId2", "ReqItemId3", "ReqItemId4"] + src):
+        races[r["entry"]] = r["RequiredRaces"]
         for k in ("ReqItemId1", "ReqItemId2", "ReqItemId3", "ReqItemId4"):
             if r[k]:
                 quests_for[r[k]].add(r["entry"])
+        for k in ("ReqItemId1", "ReqItemId2", "ReqItemId3", "ReqItemId4", *src):
+            if r[k]:
+                quests_using[r[k]].add(r["entry"])
     if overlay:
         for it, qs in overlay.quest_items().items():
             quests_for[it].update(qs)
+            quests_using[it].update(qs)
         for it in list(quests_for):
             quests_for[it] -= overlay.nyi_quests
+        for it in list(quests_using):
+            quests_using[it] -= overlay.nyi_quests
+
+    def quest_side(q):
+        # Forever's own word on its quests when it has one
+        if overlay and overlay.knows_quest(q):
+            return overlay.quest_side(q)
+        return forever_overlay.race_side(races.get(q))
+    sides = cmangos_objects.item_sides({i: items[i] for i in item_ids}, lambda i: quests_using.get(i, ()), quest_side)
     out = [
         "-- AUTO-GENERATED by tools/generate-from-cmangos.py -- do not edit.",
         "-- Item ids that are Quest-class (item_template.class==12). Used to flag quest drops.",
@@ -261,10 +294,23 @@ def main(sql, addons, vanilla=False, droptables=None, foreverdb=None):
     out += ["-- quest item -> the quests that need it (a drop can be hidden once all of them are done)",
             "WhatItDropsQuestFor = {"]
     out += ["[%d]={%s}," % (i, ",".join(map(str, sorted(quests_for[i])))) for i in quest if quests_for.get(i)]
+    out += ["}", "-- items for one faction only (its races, or every quest that needs the item): A or H",
+            "WhatItDropsItemSide = {"]
+    out += ['[%d]="%s",' % (i, sides[i]) for i in sorted(sides)]
     out += ["}"]
     with open(os.path.join(data, "WhatItDropsQuestItems.lua"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(out) + "\n")
-    print("  %d quest items, %d with their quests" % (len(quest), sum(1 for i in quest if quests_for.get(i))))
+    print("  %d quest items, %d with their quests; %d items for one faction (%d Alliance, %d Horde)" % (
+        len(quest), sum(1 for i in quest if quests_for.get(i)), len(sides),
+        sum(1 for s in sides.values() if s == "A"), sum(1 for s in sides.values() if s == "H")))
+
+    print("Writing containers ...")
+    credit = (" and object names in each language from ForeverDB (GPL v3)" if obj_alias else "")
+    with open(os.path.join(data, "WhatItDropsObjects.lua"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(cmangos_objects.lua(obj_tables, obj_by_name, obj_alias, db_name, credit))
+    placed = sum(1 for v in obj_by_name.values() if not isinstance(v, int))
+    print("  %d objects, %d names (%d told apart by where they spawn), %d loot tables, aliases in %d languages" % (
+        len(obj_loot), len(obj_by_name), placed, len(obj_tables), len(obj_alias)))
 
     print("Writing gathering ...")
     # identical tables (every level-40 beast gives the same leathers) are written once

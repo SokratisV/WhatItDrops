@@ -128,21 +128,25 @@ python tools/localize-tocs.py <your AddOns folder>
 python tools/check-tocs.py <your AddOns folder>
 python tools/test_cmangos_loot.py
 python tools/test_forever_overlay.py
+python tools/test_cmangos_objects.py
 ```
 
 The first rebuilds the five regional packs (`WhatItDrops_<Region>.lua`) and
-`Data/WhatItDrops{Items,Bosses,QuestItems,Skinning}.lua`; with `--vanilla` the packs are
+`Data/WhatItDrops{Items,Bosses,QuestItems,Skinning,Objects}.lua`; with `--vanilla` the packs are
 `WhatItDrops_<Region>_Vanilla.lua` and the data goes to `Data/Forever/`. A boss is a
 single-spawn creature that drops a rare-or-better item, or a Rank 3 creature; the bosses file
 also lists every looting creature of each instance (offered in dungeons, where Forever hides the
-target). `QuestItems` says which quests need each quest item, `Skinning` what gathering each corpse
-gives. `--droptables`/`--foreverdb` lay the Forever measurements over the vanilla data
+target). `QuestItems` says which quests need each quest item and which items are for one faction
+only, `Skinning` what gathering each corpse gives, `Objects` what each chest, herb and vein gives,
+keyed by the name its tooltip shows (with spawn points where one name means different loot in
+different places, and on Forever the names in every client language; `tools/cmangos_objects.py`). `--droptables`/`--foreverdb` lay the Forever measurements over the vanilla data
 (`tools/forever_overlay.py` has the rules) and write `Data/Forever/LICENSE-DATA.txt` with the
 credits and notices those sources require; leave them out and the vanilla data is CMaNGOS only.
 `localize-tocs.py` writes the localized TOC lines and the `_Forever.toc` / `_Camelot.toc` variants,
 and `check-tocs.py` loads each client's TOC file list in a fresh Lua state to prove it gets only its
 own database. `tools/cmangos_loot.py` does the loot maths and `test_cmangos_loot.py` checks it
-against hand-worked examples; `test_forever_overlay.py` checks each overlay rule.
+against hand-worked examples; `test_forever_overlay.py` checks each overlay rule and
+`test_cmangos_objects.py` the chest index and the faction rules.
 
 ### Retail pack
 

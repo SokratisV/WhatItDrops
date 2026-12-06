@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- **Chests, herbs and ore veins in tooltips** (WoW: Forever and TBC). Hovering a treasure chest, a
+  herb or a mineral vein adds what it can give to its tooltip, likeliest first, with the chances from
+  the CMaNGOS loot tables; press the loot keybind while hovering it to see the whole list in the loot
+  window. Where one name stands for different chests in different places (a Battered Chest in Elwynn
+  is not one in the Barrens), the one spawned nearest you is shown. On Forever this works in every
+  client language. A setting turns the tooltip lines off.
+- **The other faction's drops are hidden.** Items only the other faction can use (their races, or
+  every quest that needs the item is the other faction's) are left out of loot lists and chest
+  tooltips. On by default; Settings > General turns it off.
+
 ## [1.6.1] - 2026-12-05
 
 - **Skinning now sits at the top of the loot window** when it is on, with the creature's loot under
