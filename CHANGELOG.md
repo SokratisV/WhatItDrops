@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.1] - 2026-12-09
+
+- **Fresher loot data.** On WoW: Forever, 1,152 creatures now show chances measured on Forever
+  itself (up from 787), from 68,930 looted corpses; skinning chances were remeasured too. 48 more
+  creatures have loot lists. The CMaNGOS data (Forever and TBC) is the 2026-12-09 build, and the
+  Forever names, quest factions and never-implemented list come from ForeverDB's 2026-12-09 build.
+
 ## [1.7.0] - 2026-12-06
 
 - **Chests, herbs and ore veins in tooltips** (WoW: Forever and TBC). Hovering a treasure chest, a
@@ -285,6 +292,7 @@ Initial release as **WhatItDrops**. This is the addon previously published as
 Commands: `/loot` (target lookup), `/loot config`, `/loot browse`, `/fullloot`, and
 `/whatitdrops`.
 
+[1.7.1]: https://github.com/SokratisV/WhatItDrops/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/SokratisV/WhatItDrops/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/SokratisV/WhatItDrops/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/SokratisV/WhatItDrops/compare/v1.5.5...v1.6.0

@@ -2,7 +2,8 @@
 -- What chests, herbs and veins give, from the CMaNGOS tbc-db (GPL v3).
 -- WhatItDropsObjLoot[t]={item,pct,...}; WhatItDropsObject[name]=t, or, for a name whose objects
 -- give different loot in different places, {{t,map,x,y,x,y,...},...} (world coordinates).
--- WhatItDropsObjAlias: the client's own name of an object -> its English name.
+-- WhatItDropsObjAlias: the client's own name of an object -> its English name (a name standing
+-- for several English ones gets an entry of its own in WhatItDropsObject instead).
 if WOW_PROJECT_ID ~= nil and WOW_PROJECT_ID == WOW_PROJECT_MAINLINE then return end
 WhatItDropsObjLoot = {
 [1]={5263,100,18365,79,18356,2.28,18357,2.28,18358,2.28,18359,2.28,18360,2.28,18361,2.28,18362,2.28,18363,2.28,18364,2.28,18401,0.5},

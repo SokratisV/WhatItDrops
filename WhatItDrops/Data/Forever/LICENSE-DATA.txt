@@ -40,7 +40,7 @@ chances, with the following laid over it. WhatItDrops as a whole is distributed 
      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
      SOFTWARE.
 
-   - EG Link output, recorded by players on WoW Forever (https://github.com/JIVESCORP/eg-link-output-wowf/tree/f68c07871e68811867c38b6ba195b0f87cf7577d/data/wowf), CC BY 4.0
+   - EG Link output, recorded by players on WoW Forever (https://github.com/JIVESCORP/eg-link-output-wowf/tree/4eaf5b07e0595b3db4e59725d0e56f95c4e39987/data/wowf), CC BY 4.0
      Efficient Games, https://efficient.games
      Data from Efficient Games (https://efficient.games), licensed under CC BY 4.0
      (https://creativecommons.org/licenses/by/4.0/). Drop Tables changed it: only corpses looted solo and
@@ -56,7 +56,7 @@ chances, with the following laid over it. WhatItDrops as a whole is distributed 
 2. ForeverDB (https://github.com/foreverfraddons/forever-db), GNU GPL v3: the names of items and
    creatures only WoW: Forever has, the item objectives of Forever's quests and which faction
    each quest is for, the names of objects in each client language, and the list of items and
-   quests Forever never implemented (build 2026-12-05).
+   quests Forever never implemented (build 2026-12-09).
 
 World of Warcraft and related names are trademarks of Blizzard Entertainment. WhatItDrops is not
 affiliated with Blizzard Entertainment or with any of the projects above.
