@@ -235,3 +235,6 @@ L["Press the loot keybind while hovering one to see the whole list in the loot w
 L["Nothing is listed for this object."] = "이 오브젝트에는 등록된 것이 없습니다."
 L["+%d more: %s lists them all"] = "+%d개 더: %s 키로 모두 보기"
 L["+%d more"] = "+%d개 더"
+L["Hide in combat"] = "전투 중 숨기기"
+L["Close the loot window and the browser when a fight starts, and bring them back when it ends."] = "전투가 시작되면 전리품 창과 브라우저를 닫고, 전투가 끝나면 다시 엽니다."
+L["While you fight, auto-show and the chest lines in tooltips wait too. The keybind still opens the window."] = "전투 중에는 자동 표시와 툴팁의 상자 줄도 기다립니다. 단축키로는 여전히 창을 열 수 있습니다."

@@ -235,3 +235,6 @@ L["Press the loot keybind while hovering one to see the whole list in the loot w
 L["Nothing is listed for this object."] = "此物件沒有記錄任何物品。"
 L["+%d more: %s lists them all"] = "還有%d個：按%s查看全部"
 L["+%d more"] = "還有%d個"
+L["Hide in combat"] = "戰鬥中隱藏"
+L["Close the loot window and the browser when a fight starts, and bring them back when it ends."] = "戰鬥開始時關閉拾取視窗和瀏覽器，戰鬥結束後重新開啟。"
+L["While you fight, auto-show and the chest lines in tooltips wait too. The keybind still opens the window."] = "戰鬥中自動顯示和滑鼠提示中的箱子內容也會暫停。快捷鍵仍可開啟視窗。"

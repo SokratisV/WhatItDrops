@@ -394,6 +394,7 @@ fire("PLAYER_LOGIN")
 runTimers()
 local db = WhatItDropsDB
 if not db then note("FAIL WhatItDropsDB was never created"); fails = fails + 1 end
+if db and db.hideInCombat ~= false then note("FAIL Hide in combat is not off by default"); fails = fails + 1 end
 -- with no window open and auto-show off, the busy events are not listened to at all
 local function listening(e) local d = WhatItDropsEventFrameOrNil or _G.WhatItDrops_EventFrame; return d and d.__events[e] and true or false end
 for _, e in ipairs({ "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT", "INSPECT_READY", "PLAYER_TARGET_CHANGED" }) do
@@ -1571,6 +1572,24 @@ local function objectTests()
 	hover("Battered Chest")
 	chk(#lines == 0, "the tooltip lines ignored the option")
 	WhatItDropsDB.objectTooltip = true
+	-- Hide in combat: no lines in a fight (the keybind still opens the chest), back after it
+	WhatItDropsDB.hideInCombat = true
+	fire("PLAYER_REGEN_DISABLED"); IN_COMBAT = true
+	hover("Battered Chest")
+	chk(#lines == 0, "a chest's tooltip got lines in a fight with Hide in combat on")
+	local lootWin = _G.WhatItDropsFrame
+	if lootWin then lootWin:Hide() end
+	try("key over a chest in a fight", WhatItDrops_DoBinding)
+	chk(lootWin and lootWin.__shown and lootWin.title.__text == "Battered Chest", "the keybind over a chest did not open it in a fight")
+	if lootWin then lootWin:Hide() end
+	IN_COMBAT = false; fire("PLAYER_REGEN_ENABLED")
+	hover("Battered Chest")
+	chk(lines[1] == "WhatItDrops", "the chest's tooltip lines did not come back after the fight")
+	WhatItDropsDB.hideInCombat = false
+	fire("PLAYER_REGEN_DISABLED"); IN_COMBAT = true
+	hover("Battered Chest")
+	chk(lines[1] == "WhatItDrops", "with Hide in combat off a fight took the chest's tooltip lines away")
+	IN_COMBAT = false; fire("PLAYER_REGEN_ENABLED")
 
 	-- one name, different loot in different places: the nearest spawn wins
 	local function firstOf(name) local l = WhatItDrops_ObjectList(name); return l and l[1] and l[1].id end
@@ -1664,6 +1683,69 @@ local function objectTests()
 	if win then win:Hide() end
 end
 
+-- Hide in combat: the windows close as a fight starts and come back as it ends; what the player
+-- opens or closes during the fight is left as they had it; auto-show waits; off by default
+local function combatTests()
+	local function chk(c, m) if not c then fails = fails + 1; note("FAIL [combat] " .. m) end end
+	unit.guid, unit.player, unit.name = "Creature-0-0-0-0-1234-0000", false, "Moroes"
+	WhatItDropsDB.keyToggles = true
+	local win = _G.WhatItDropsFrame
+	local function fight() fire("PLAYER_REGEN_DISABLED"); IN_COMBAT = true end
+	local function peace() IN_COMBAT = false; fire("PLAYER_REGEN_ENABLED") end
+	local function moroes() return win.__shown and tostring(win.title.__text):find("Moroes", 1, true) ~= nil end
+	-- off: a fight leaves the window alone
+	win:Hide(); try("/loot", SlashCmdList.WHATITDROPS, ""); runTimers(0.1)
+	fight()
+	chk(win.__shown, "with the option off a fight closed the loot window")
+	peace()
+	-- on: the loot window and the browser close as the fight starts and come back as it ends
+	WhatItDropsDB.hideInCombat = true
+	try("open the browser", WhatItDrops_OpenBrowser, "")
+	local br = _G.WhatItDropsBrowserFrame
+	chk(br and br.__shown, "the browser did not open")
+	fight()
+	chk(not win.__shown, "the fight did not close the loot window")
+	chk(br and not br.__shown, "the fight did not close the browser")
+	peace()
+	chk(moroes(), "the loot window did not come back after the fight")
+	chk(br and br.__shown, "the browser did not come back after the fight")
+	if br then br:Hide() end
+	-- a window closed before the fight stays closed after it
+	win:Hide()
+	fight(); peace()
+	chk(not win.__shown, "a window closed before the fight opened after it")
+	-- the keybind still opens it in a fight; what the player does then is left alone when it ends
+	try("/loot", SlashCmdList.WHATITDROPS, ""); runTimers(0.1)
+	fight()
+	try("key in a fight", WhatItDrops_DoBinding)
+	chk(moroes(), "the keybind did not open the window in a fight")
+	try("key again in the fight", WhatItDrops_DoBinding)
+	chk(not win.__shown, "the keybind did not close the window in a fight")
+	peace()
+	chk(not win.__shown, "a window the player closed during the fight came back after it")
+	fight()
+	try("key in a fight", WhatItDrops_DoBinding)
+	peace()
+	chk(moroes(), "a window the player opened during the fight was closed after it")
+	-- auto-show waits for the fight to end
+	win:Hide()
+	WhatItDropsDB.auto = true; WhatItDrops_UpdateListeners()
+	fight()
+	fire("PLAYER_TARGET_CHANGED")
+	chk(not win.__shown, "auto-show opened the window in a fight")
+	peace()
+	fire("PLAYER_TARGET_CHANGED")
+	chk(moroes(), "auto-show did not work after the fight")
+	-- with the option off, auto-show works in a fight
+	win:Hide(); WhatItDropsDB.hideInCombat = false
+	fight()
+	fire("PLAYER_TARGET_CHANGED")
+	chk(moroes(), "with the option off auto-show waited for the fight to end")
+	peace()
+	WhatItDropsDB.auto = false; WhatItDrops_UpdateListeners()
+	win:Hide()
+end
+
 if WhatItDropsDB then
 	try("loot window", lootWindow)
 	try("keys", keyTests)
@@ -1672,6 +1754,7 @@ if WhatItDropsDB then
 	try("names", nameTests)
 	try("1.6 features", featureTests)
 	try("chests and faction", objectTests)
+	try("hide in combat", combatTests)
 	try("profile engine", profileTests)
 	try("options window", optionsWindow)
 	try("profile UI", profileUI)

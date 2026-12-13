@@ -235,3 +235,6 @@ L["Press the loot keybind while hovering one to see the whole list in the loot w
 L["Nothing is listed for this object."] = "No hay nada registrado para este objeto."
 L["+%d more: %s lists them all"] = "+%d más: %s los muestra todos"
 L["+%d more"] = "+%d más"
+L["Hide in combat"] = "Ocultar en combate"
+L["Close the loot window and the browser when a fight starts, and bring them back when it ends."] = "Cierra la ventana de botín y el explorador al empezar un combate y los vuelve a abrir al terminar."
+L["While you fight, auto-show and the chest lines in tooltips wait too. The keybind still opens the window."] = "Durante el combate también esperan la apertura automática y las líneas de cofres en la descripción. El atajo sigue abriendo la ventana."

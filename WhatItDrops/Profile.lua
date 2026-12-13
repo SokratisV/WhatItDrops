@@ -48,6 +48,7 @@ local SCHEMA = {
     { key = "hideDoneQuests",    t = "bool" },
     { key = "hideOtherFaction",  t = "bool" },
     { key = "objectTooltip",     t = "bool" },
+    { key = "hideInCombat",      t = "bool" },
     { key = "clearSearchOnOpen", t = "bool" },
     { key = "theme",             t = "enum", values = THEMES },
     { key = "accent",            t = "enum", values = ACCENTS },

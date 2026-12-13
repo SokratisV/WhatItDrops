@@ -46,6 +46,8 @@ Screenshots: drop images into docs/ and reference them here, e.g.
   not one in the Barrens), the one spawned nearest you is shown.
 - 🛡️ **Only your faction's drops.** Items only the other faction can use, such as the items its
   quests need, are left out of loot lists (on by default; switch it off in the settings).
+- ⚔️ **Hide in combat.** An option closes the loot window and the browser while you fight and brings
+  them back afterwards.
 - 📜 **Quest loot.** A **"Loot Needed"** button in the quest log shows the items the selected
   quest needs and where they drop. It can be turned off in the settings, made round like a minimap button, or Shift-dragged elsewhere. Quest-class drops are flagged with a yellow **!**.
 - 🎚️ **Chance filter.** Type a minimum and/or maximum chance right in the loot window to hide drops below or above it (for example only the rare ones).

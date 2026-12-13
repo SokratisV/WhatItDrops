@@ -191,6 +191,15 @@ local fadeKey                          -- which list the rows last faded in for
 -- in one frame and freeze/crash the client. No real mob loot table is this long.
 local MAX_ROWS = 300
 local win, rows
+-- Hide in combat. A fight closes the open windows (noted here, to bring them back when it ends);
+-- one the player opens during the fight is theirs and is left alone, so it drops out of the note.
+local fighting = false
+local combatHidden                     -- { [frame] = true } for the windows the fight closed
+local function CombatHides()
+	return WhatItDropsDB and WhatItDropsDB.hideInCombat == true
+		and (fighting or (InCombatLockdown and InCombatLockdown()) or false) or false
+end
+local function NoteShown(f) if combatHidden then combatHidden[f] = nil end end
 local current = { id = nil, name = nil, items = nil }
 
 -- Persist/restore window positions (absolute, UIParent-relative — survives drags
@@ -506,7 +515,7 @@ local function GetWindow()
 		end
 	end)
 
-	f:HookScript("OnShow", function() WhatItDrops_UpdateListeners() end)
+	f:HookScript("OnShow", function(self) NoteShown(self); WhatItDrops_UpdateListeners() end)
 	f:HookScript("OnHide", function() WhatItDrops_UpdateListeners() end)
 	win, rows = f, {}
 	return f
@@ -1246,6 +1255,7 @@ local function AddObjectLines(tooltip, name)
 	local key = ObjectKey(name)
 	if not key then return false end
 	hovered = { key = key, name = name }
+	if CombatHides() then return false end     -- no lines in a fight; the keybind still opens it
 	local list = ObjectList(ObjectTable(key))
 	if not list or #list == 0 then return false end
 	local ar, ag, ab = AccentRGB()
@@ -2016,7 +2026,7 @@ local function GetBrowser()
 	url:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
 	url:Hide(); WhatItDrops_Skin.EditBox(url); f.url = url
 
-	f:HookScript("OnShow", function() WhatItDrops_UpdateListeners() end)
+	f:HookScript("OnShow", function(self) NoteShown(self); WhatItDrops_UpdateListeners() end)
 	f:HookScript("OnHide", function() WhatItDrops_UpdateListeners() end)
 	bWin = f
 	return f
@@ -2210,6 +2220,7 @@ local function SeedDB()
 	end
 	if WhatItDropsDB.clearSearchOnOpen == nil then WhatItDropsDB.clearSearchOnOpen = true end
 	if WhatItDropsDB.useMouseover == nil then WhatItDropsDB.useMouseover = false end
+	if WhatItDropsDB.hideInCombat == nil then WhatItDropsDB.hideInCombat = false end
 	WhatItDropsDB.minimap = WhatItDropsDB.minimap or { hide = false }
 	-- Appearance: the effects start on (that is the point of them), the model starts off.
 	for _, k in ipairs({ "fxBars", "fxBorders", "fxSparkle", "fxFade" }) do
@@ -2260,6 +2271,8 @@ driver:SetScript("OnEvent", function(self, event, arg1)
 		SeedDB()
 		self:UnregisterEvent("ADDON_LOADED")
 		self:RegisterEvent("PLAYER_LOGIN")
+		self:RegisterEvent("PLAYER_REGEN_DISABLED")      -- a fight starts or ends: rare, so always listened to
+		self:RegisterEvent("PLAYER_REGEN_ENABLED")
 		WhatItDrops_UpdateListeners()
 		-- Journal loot streams in after EJ_SelectEncounter (the client's own spelling
 		-- of the event); only Retail has it, so don't let an unknown name raise.
@@ -2296,8 +2309,21 @@ driver:SetScript("OnEvent", function(self, event, arg1)
 	elseif event == "UPDATE_BINDINGS" then
 		-- The binding set wasn't resolved at login; it is now.
 		if ApplyDefaultBind() then self:UnregisterEvent("UPDATE_BINDINGS") end
+	elseif event == "PLAYER_REGEN_DISABLED" then
+		fighting = true
+		if CombatHides() then
+			combatHidden = combatHidden or {}
+			for _, f in ipairs({ win or false, bWin or false }) do
+				if f and f:IsShown() then combatHidden[f] = true; f:Hide() end
+			end
+		end
+	elseif event == "PLAYER_REGEN_ENABLED" then
+		fighting = false
+		local back = combatHidden
+		combatHidden = nil
+		for f in pairs(back or {}) do if not f:IsShown() then f:Show() end end
 	elseif event == "PLAYER_TARGET_CHANGED" then
-		if WhatItDropsDB.auto and UnitExists("target") and UnitCanAttack("player", "target") and not UnitIsPlayer("target") then
+		if WhatItDropsDB.auto and not CombatHides() and UnitExists("target") and UnitCanAttack("player", "target") and not UnitIsPlayer("target") then
 			local npcID = GetNpcID("target")
 			if npcID then
 				local name = UnitName("target")
