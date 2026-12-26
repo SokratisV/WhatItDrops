@@ -25,8 +25,10 @@ Writes, under <AddOns dir> (TOCs are never touched):
 
 WoW: Forever (--vanilla) can be laid over with what was measured on Forever itself, see
 forever_overlay.py:  --droptables <Drop Tables data/shared.json>  --foreverdb <ForeverDB forever.json>
+and its dungeon and raid bosses filled in where those know too little, see
+forever_bosses.py:  --bosses <LibForeverLoot dataset/forever-loot.json>
 
-Run:  python generate-from-cmangos.py <dump.sql> <AddOns dir> [--vanilla [--droptables F --foreverdb F]]
+Run:  python generate-from-cmangos.py <dump.sql> <AddOns dir> [--vanilla [--droptables F --foreverdb F [--bosses F]]]
 """
 import collections
 import os
@@ -35,6 +37,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cmangos_loot  # noqa: E402
 import cmangos_objects  # noqa: E402
+import forever_bosses  # noqa: E402
 import forever_overlay  # noqa: E402
 import tdbparse as t  # noqa: E402
 
@@ -63,7 +66,7 @@ def pack_of(map_id):
     return CONTINENTS.get(map_id, "Instances")
 
 
-def main(sql, addons, vanilla=False, droptables=None, foreverdb=None):
+def main(sql, addons, vanilla=False, droptables=None, foreverdb=None, bosses=None):
     print("Parsing spawns ...")
     guid_map = {}
     spawn_maps = collections.defaultdict(collections.Counter)       # entry -> {map: count}
@@ -111,10 +114,10 @@ def main(sql, addons, vanilla=False, droptables=None, foreverdb=None):
 
     overlay = None
     measured = {}
+    boss_data, early, boss_maps, world_items = None, {}, {}, set()
     if vanilla and droptables and foreverdb:
         print("Laying the Forever counts over ...")
         overlay = forever_overlay.Overlay(droptables, foreverdb)
-        world_items = set()
         for _, world in per_loot.values():
             world_items.update(world)
         measured, new_names, stats = overlay.apply(
@@ -123,6 +126,22 @@ def main(sql, addons, vanilla=False, droptables=None, foreverdb=None):
             tmpl[npc] = {"Entry": npc, "Name": name, "LootId": 0, "Rank": 0, "SkinningLootId": 0, "CreatureTypeFlags": 0}
         print("  %d chances replaced by Forever's, %d drops added, %d never seen on Forever dropped, %d creatures only Forever has, %d never-implemented rows removed; %d creatures measured"
               % (stats["replaced"], stats["added"], stats["gone"], stats["new_npcs"], stats["nyi"], len(measured)))
+
+    # read here because a boss whose loot is in one of these chests needs no loot of its own
+    obj_tmpl, obj_spawns = cmangos_objects.read(sql)
+    if overlay and bosses:
+        print("Filling in the bosses ...")
+        boss_data = forever_bosses.Bosses(bosses, overlay)
+        early, new_names, boss_maps, stats = boss_data.apply(
+            npc_rows, items, measured, lambda i: items.get(i, {}).get("class") == QUEST_CLASS, world_items, set(obj_tmpl))
+        for npc, name in new_names.items():
+            tmpl[npc] = {"Entry": npc, "Name": name, "LootId": 0, "Rank": 0, "SkinningLootId": 0, "CreatureTypeFlags": 0}
+        for m, ids in boss_maps.items():
+            for npc in ids:
+                if npc not in spawn_maps:            # Forever's own: CMaNGOS does not know where they are
+                    spawn_maps[npc][m] = 1
+        print("  %d creatures added, %d early chances, %d drops of unknown chance; %d unseen drops no other source lists left out, %d creatures without a name"
+              % (stats["new_npcs"], stats["early"], stats["unknown"], stats["unconfirmed"], stats["unnamed"]))
 
     print("Resolving gathering ...")
     gather = {}                   # npc -> {item: pct}
@@ -145,7 +164,6 @@ def main(sql, addons, vanilla=False, droptables=None, foreverdb=None):
                     break
 
     print("Resolving containers ...")
-    obj_tmpl, obj_spawns = cmangos_objects.read(sql)
     nyi = overlay.nyi_items if overlay else set()
 
     def obj_loot_of(lid):
@@ -171,6 +189,9 @@ def main(sql, addons, vanilla=False, droptables=None, foreverdb=None):
         line = "d[%d]={%s}" % (entry, ",".join(flat))
         if entry in measured:
             line += "\nm[%d]=%d" % (entry, measured[entry])
+        if entry in early:
+            n, ids = early[entry]
+            line += "\ne[%d]={%s}" % (entry, ",".join(map(str, [n] + sorted(ids))))
         maps = spawn_maps.get(entry) or spawn_maps.get(heroic_of.get(entry), None)
         parts = sorted({pack_of(m) for m in maps}) if maps else ["Misc"]
         for p in parts:
@@ -186,6 +207,11 @@ def main(sql, addons, vanilla=False, droptables=None, foreverdb=None):
                 "%s\n") % (p, db_name, ("-- m[npc]=N: the chances of that creature were measured on WoW: Forever over N looted corpses\n"
                                        "-- (Drop Tables contributors, https://github.com/valcheffnet/DropTables, CC BY-SA 4.0).\n"
                                        "WhatItDropsMeasured = WhatItDropsMeasured or {}\nlocal m = WhatItDropsMeasured\n") if measured else "")
+        if early:
+            head += ("-- e[npc]={N,item,...}: those items' chances are early WoW: Forever numbers over only N corpses\n"
+                     "-- (LibForeverLoot, https://github.com/Danpiel/LibForeverLoot, with data from Efficient Games, CC BY 4.0;\n"
+                     "-- Drop Tables). N=0: no chance known. A chance of 0 in d means it drops but the chance is unknown.\n"
+                     "WhatItDropsEarly = WhatItDropsEarly or {}\nlocal e = WhatItDropsEarly\n")
         with open(os.path.join(d, "WhatItDrops_%s%s.lua" % (p, suffix)), "w", encoding="utf-8", newline="\n") as f:
             f.write(head + "\n".join(buf[p]) + "\n")
         print("  WhatItDrops_%-16s %5d npcs" % (p, len(buf[p])))
@@ -199,7 +225,7 @@ def main(sql, addons, vanilla=False, droptables=None, foreverdb=None):
         + (" Forever-only items and creatures from ForeverDB (GPL v3)." if overlay else ""),
         "-- Retail has its own data (WhatItDrops_Retail); these tables are Classic-only.",
         "if WOW_PROJECT_ID ~= nil and WOW_PROJECT_ID == WOW_PROJECT_MAINLINE then return end",
-        "WhatItDropsDataSource = %s" % lua_str(SOURCE_OVERLAY if overlay else SOURCE[vanilla]),
+        "WhatItDropsDataSource = %s" % lua_str((SOURCE_OVERLAY + (" + LibForeverLoot" if boss_data else "")) if overlay else SOURCE[vanilla]),
         "WhatItDropsItemName = {",
     ]
     for g in gather.values():
@@ -232,9 +258,12 @@ def main(sql, addons, vanilla=False, droptables=None, foreverdb=None):
                 continue
             if (n == 1 and best >= 3) or tmpl[entry]["Rank"] == 3:
                 by_map[m].add(entry)
+    for m, ids in boss_maps.items():
+        by_map[m].update(ids)
     out = [
         "-- AUTO-GENERATED by tools/generate-from-cmangos.py -- do not edit.",
-        "-- Instance map id -> boss NPC ids. Heuristic: single-spawn rare+ dropper, or Rank 3.",
+        "-- Instance map id -> boss NPC ids. Heuristic: single-spawn rare+ dropper, or Rank 3."
+        + (" Plus LibForeverLoot's bosses (MIT)." if boss_data else ""),
         "-- Retail has its own data (WhatItDrops_Retail); these tables are Classic-only.",
         "if WOW_PROJECT_ID ~= nil and WOW_PROJECT_ID == WOW_PROJECT_MAINLINE then return end",
         "WhatItDropsInstanceBoss = {",
@@ -341,7 +370,7 @@ def main(sql, addons, vanilla=False, droptables=None, foreverdb=None):
     print("  %d creatures, %d distinct tables" % (len(of), len(tables)))
     if overlay:
         with open(os.path.join(data, "LICENSE-DATA.txt"), "w", encoding="utf-8", newline="\n") as f:
-            f.write(overlay.licence_text())
+            f.write(overlay.licence_text(boss_data.licence_text() if boss_data else ""))
         print("  wrote Data/Forever/LICENSE-DATA.txt (credits and notices of the Forever sources)")
     print("Done.")
 
@@ -352,12 +381,12 @@ if __name__ == "__main__":
         a = argv.pop(0)
         if a == "--vanilla":
             opts["vanilla"] = True
-        elif a in ("--droptables", "--foreverdb") and argv:
+        elif a in ("--droptables", "--foreverdb", "--bosses") and argv:
             opts[a[2:]] = argv.pop(0)
         elif a.startswith("--"):
             sys.exit(__doc__)
         else:
             args.append(a)
-    if len(args) != 2 or (("droptables" in opts) != ("foreverdb" in opts)):
+    if len(args) != 2 or (("droptables" in opts) != ("foreverdb" in opts)) or ("bosses" in opts and "droptables" not in opts):
         sys.exit(__doc__)
     main(args[0], args[1], **opts)

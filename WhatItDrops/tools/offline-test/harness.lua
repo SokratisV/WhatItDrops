@@ -1445,6 +1445,30 @@ local function featureTests()
 	open()
 	chk(win and win.source.__text == L["Loot: drop chances (CMaNGOS database)"], "an unmeasured creature does not name the CMaNGOS database")
 
+	-- a boss few players have killed yet: its early chances are marked, unknown ones are "?"
+	local realArr, realEarly, lo = WhatItDropsFull[1234], WhatItDropsEarly, WhatItDropsDB.minPct
+	local function rateShown(text)
+		for _, f in ipairs(frames) do
+			if f.__kind == "FontString" and f.__text == text and f.__parent and f.__parent.__shown then return true end
+		end
+		return false
+	end
+	WhatItDropsFull[1234] = { 3, 1002, 33.3, 1003, 12.5, 1004, 0 }
+	WhatItDropsEarly = { [1234] = { 9, 1002 } }
+	open()
+	chk(win and win.source.__text == L["Loot: ~ marks early WoW: Forever numbers (%d kills)"]:format(9), "an early boss does not say how few kills it rests on: " .. tostring(win and win.source.__text))
+	chk(rateShown("~33%"), "an early chance is not marked")
+	chk(rateShown("12.5%"), "a chance that is not early was marked")
+	chk(rateShown("?"), "an unknown chance is not shown as ?")
+	WhatItDropsDB.minPct = 20
+	try("refresh", WhatItDrops_Refresh)
+	chk(shown() == "1002,1004", "the chance filter must leave unknown chances in: " .. shown())
+	WhatItDropsDB.minPct = lo
+	WhatItDropsEarly = { [1234] = { 0 } }
+	open()
+	chk(win and win.source.__text == L["Loot: chances not known yet"], "a boss without any chance does not say so")
+	WhatItDropsFull[1234], WhatItDropsEarly = realArr, realEarly
+
 	-- in a dungeon the client hides the target: the key offers the dungeon's creatures instead
 	local realIn, realInfo, realBoss, realNpc = IsInInstance, GetInstanceInfo, WhatItDropsInstanceBoss, WhatItDropsInstanceNpc
 	IsInInstance = function() return true end

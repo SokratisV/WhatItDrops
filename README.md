@@ -126,6 +126,9 @@ A small **family of addons**: one always-loaded UI addon plus data packs that lo
   never see them). [ForeverDB](https://github.com/foreverfraddons/forever-db) names the creatures and
   items only Forever has, adds Forever's quests and which faction each one is for, gives the names of
   chests, herbs and veins in every client language, and lists what Forever never implemented.
+- **WoW: Forever's bosses.** Dungeon and raid bosses with too few recorded kills for that are filled in from
+  [LibForeverLoot](https://github.com/Danpiel/LibForeverLoot) and the smaller Drop Tables counts. Those chances
+  are marked `~`, with the number of kills behind them; `?` means the item drops but nobody knows how often.
 - **Retail creatures.** Loot and chances come from the **TrinityCore** `TDB` world database
   (GPL v3), covering about 8,400 creatures. It has no loot for current instanced bosses, because
   Retail builds that from the Encounter Journal.
@@ -155,6 +158,7 @@ necessarily GPL v3. Credit to the **CMaNGOS**, **TrinityCore** and **ForeverDB**
 The WoW: Forever drop counts are from **Forever Drop Tables contributors,
 https://github.com/valcheffnet/DropTables**, under CC BY-SA 4.0 (which may be adapted under the
 GPL v3), and include counts from Blackthornes Farmer (MIT), Efficient Games' EG Link (CC BY 4.0)
-and Everloot (CC BY-SA 4.0); the full credits and notices ship in
+and Everloot (CC BY-SA 4.0). Forever's boss lists are from **LibForeverLoot** by Danpiel (MIT), with data
+from Efficient Games (CC BY 4.0) and AllTheThings (MIT). The full credits and notices ship in
 `WhatItDrops/Data/Forever/LICENSE-DATA.txt`.
 The settings window is in the style of **FlareUI** by Malkkav (MIT).

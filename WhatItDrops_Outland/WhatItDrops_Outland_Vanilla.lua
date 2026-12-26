@@ -8,4 +8,9 @@ local d = WhatItDropsFull
 WhatItDropsMeasured = WhatItDropsMeasured or {}
 local m = WhatItDropsMeasured
 
+-- e[npc]={N,item,...}: those items' chances are early WoW: Forever numbers over only N corpses
+-- (LibForeverLoot, https://github.com/Danpiel/LibForeverLoot, with data from Efficient Games, CC BY 4.0;
+-- Drop Tables). N=0: no chance known. A chance of 0 in d means it drops but the chance is unknown.
+WhatItDropsEarly = WhatItDropsEarly or {}
+local e = WhatItDropsEarly
 

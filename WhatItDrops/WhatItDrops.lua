@@ -697,7 +697,6 @@ function WhatItDrops_Render()
 	end
 	if lo > 0 or hi < 100 then win.filterLabel:SetTextColor(AccentRGB()) else win.filterLabel:SetTextColor(1, 1, 1) end
 
-	local function pctStr(p) return (p >= 1 and "%.1f%%" or "%.2f%%"):format(p) end
 	local shown, waiting, filteredOut = 0, false, 0
 	local pendingHeader            -- a section title waits until a row of its section is shown
 	for _, entry in ipairs(items) do
@@ -719,7 +718,8 @@ function WhatItDrops_Render()
 		if itemID and not link then waiting = true end
 		-- gathering lists are mostly white leathers: the common-loot filter leaves them alone
 		local hidden = isLoot and hideJunk and quality and quality < 2 and not entry.gather
-		if not hidden and isLoot and entry.pct and (entry.pct < lo or entry.pct > hi) then hidden = true end
+		-- (an unknown chance, 0, is never outside the range)
+		if not hidden and isLoot and entry.pct and entry.pct > 0 and (entry.pct < lo or entry.pct > hi) then hidden = true end
 		if hidden then filteredOut = filteredOut + 1 end
 		if not hidden and pendingHeader then
 			shown = shown + 1
@@ -752,7 +752,7 @@ function WhatItDrops_Render()
 			else
 				r.border:Hide()
 			end
-			if Opt("fxBars") and entry.pct then
+			if Opt("fxBars") and entry.pct and entry.pct > 0 then
 				r.bar:SetColorTexture(qr or 1, qg or 1, qb or 1, qr and 0.28 or 0.14)
 				r.bar:SetWidth(math.max(2, 296 * math.min(entry.pct, 100) / 100))
 				r.bar:Show()
@@ -772,7 +772,7 @@ function WhatItDrops_Render()
 				text = "|TInterface\\GossipFrame\\AvailableQuestIcon:14:14:0:0|t " .. text
 			end
 			r.name:SetText(text)
-			r.rate:SetText(entry.rightText or (entry.pct and pctStr(entry.pct)) or "")
+			r.rate:SetText(entry.rightText or (entry.pct and WhatItDrops_ChanceText(entry.pct, entry.early)) or "")
 			r:Show()
 			if fadeNow then
 				if not r.fadeAG then
@@ -1065,6 +1065,22 @@ end
 
 local ShowJournal                      -- defined with the window code below
 
+-- WoW: Forever's newest bosses have few kills behind them. WhatItDropsEarly[npc] = { kills, item, ... }
+-- names the items whose chance rests on only that many; a chance of 0 means the item drops but
+-- nobody knows how often yet.
+local function IsEarly(npcID, itemID)
+	local e = WhatItDropsEarly and WhatItDropsEarly[npcID]
+	if not e then return nil end
+	for k = 2, #e do if e[k] == itemID then return true end end
+	return nil
+end
+local function ChanceText(pct, early)
+	if pct <= 0 then return "?" end
+	if early then return (pct >= 1 and "~%.0f%%" or "~%.1f%%"):format(pct) end
+	return (pct >= 1 and "%.1f%%" or "%.2f%%"):format(pct)
+end
+WhatItDrops_ChanceText = ChanceText                -- for the offline tests
+
 -- Build the item list from the flat data: { {id=, pct=}, ... }, rate-sorted.
 -- Flat layout: arr = { specificCount, id,pct, id,pct, ... } with mob-specific
 -- drops first and the generic world-drop pool after; world drops are included
@@ -1131,7 +1147,7 @@ local function BuildList(npcID)
 		for k = 0, maxPairs - 1 do
 			local id = arr[2 + 2 * k]
 			if not Skip(id, hideDone) then
-				loot[#loot + 1] = { id = id, pct = arr[3 + 2 * k] }
+				loot[#loot + 1] = { id = id, pct = arr[3 + 2 * k], early = IsEarly(npcID, id) }
 			end
 		end
 		table.sort(loot, function(a, b) return a.pct > b.pct end)
@@ -1267,7 +1283,7 @@ local function AddObjectLines(tooltip, name)
 		local r, g, b = QualityRGB(ItemQuality(e.id))
 		local icon = ItemIcon(e.id) or FALLBACK_ICON
 		tooltip:AddDoubleLine(("|T%s:14:14|t %s"):format(icon, ItemName(e.id)),
-			(e.pct >= 1 and "%.1f%%" or "%.2f%%"):format(e.pct), r or 1, g or 1, b or 1, 1, 1, 1)
+			ChanceText(e.pct), r or 1, g or 1, b or 1, 1, 1, 1)
 	end
 	if #list > shown then
 		local bind = GetBindingKey and GetBindingKey("WHATITDROPS_FULLLOOKUP")
@@ -1345,8 +1361,13 @@ local function ShowNPC(npcID, npcName)
 	current.object = nil
 	current.items = BuildList(npcID)
 	local measured = WhatItDropsMeasured and WhatItDropsMeasured[npcID]
+	local early = WhatItDropsEarly and WhatItDropsEarly[npcID]
 	if measured then
 		f.source:SetText(L["Loot: measured on WoW: Forever over %d kills (Drop Tables)"]:format(measured))
+	elseif early and early[1] > 0 then
+		f.source:SetText(L["Loot: ~ marks early WoW: Forever numbers (%d kills)"]:format(early[1]))
+	elseif early then
+		f.source:SetText(L["Loot: chances not known yet"])
 	else
 		f.source:SetText(L["Loot: drop chances (CMaNGOS database)"])
 	end
@@ -1795,7 +1816,7 @@ local function BuildReverse()
 		for k = 0, total - 1 do
 			local id = arr[2 + 2 * k]
 			local t = reverseIndex[id]; if not t then t = {}; reverseIndex[id] = t end
-			t[#t + 1] = { npc = npc, pct = arr[3 + 2 * k] }
+			t[#t + 1] = { npc = npc, pct = arr[3 + 2 * k], early = IsEarly(npc, id) }
 		end
 	end
 end
@@ -1894,7 +1915,7 @@ RenderBrowser = function()
 			r.itemID = nil
 			r.icon:SetTexture(FALLBACK_ICON)
 			r.name:SetText(NpcName(e.npc) .. "  |cff888888(" .. e.npc .. ")|r")
-			r.right:SetText((e.pct >= 1 and "%.1f%%" or "%.2f%%"):format(e.pct))
+			r.right:SetText(ChanceText(e.pct, e.early))
 			r.onClick = function() ShowNPC(e.npc, NpcName(e.npc)) end
 		end
 		r:Show()

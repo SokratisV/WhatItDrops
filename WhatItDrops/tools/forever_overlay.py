@@ -58,6 +58,12 @@ class Overlay:
         self.nyi_items = {int(k[1:]) for k in fdb.get("nyi", {}) if k.startswith("i")}
         self.nyi_quests = {int(k[1:]) for k in fdb.get("nyi", {}) if k.startswith("q")}
         self.qx = fdb.get("qx", {})
+        # creature -> the items ForeverDB says it drops (its rows are {npc, chance per 10000}, chance 0 = unknown)
+        self.npc_drops = {}
+        for it, rows in (fdb.get("drop") or {}).items():
+            for r in rows:
+                if isinstance(r, list) and r:
+                    self.npc_drops.setdefault(r[0], set()).add(int(it))
         self.build = (fdb.get("meta") or {}).get("build")
         # object names in each client language (a chest is found by the name its tooltip shows)
         self.obj_loc = {loc: {int(e): n for e, n in v["obj"].items() if n}
@@ -79,6 +85,11 @@ class Overlay:
         if kills <= 0 or opened <= 0:
             return None
         return kills, lootable, opened, items
+
+    def dropped(self, npc):
+        """-> {item, ...} players recorded from that creature, however few corpses are behind it."""
+        c = self.counts(npc)
+        return {i for i, d in c[3].items() if d > 0} if c else set()
 
     def measured(self, npc):
         """-> (opened corpses, {item: percent}) when enough corpses back it, else None."""
@@ -144,8 +155,8 @@ class Overlay:
     def knows_quest(self, quest):
         return str(quest) in self.qx
 
-    def licence_text(self):
-        """The credits and licence notices that must travel with the Forever data."""
+    def licence_text(self, more=""):
+        """The credits and licence notices that must travel with the Forever data; `more` adds a source's."""
         out = [
             "WoW: Forever data in WhatItDrops: credits and licences",
             "=" * 56,
@@ -178,6 +189,9 @@ class Overlay:
             "   each quest is for, the names of objects in each client language, and the list of items and",
             "   quests Forever never implemented%s." % (" (build %s)" % self.build if self.build else ""),
             "",
+        ]
+        out += more.splitlines()
+        out += [
             "World of Warcraft and related names are trademarks of Blizzard Entertainment. WhatItDrops is not",
             "affiliated with Blizzard Entertainment or with any of the projects above.",
         ]

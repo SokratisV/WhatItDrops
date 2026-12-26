@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-26
+
+- **WoW: Forever dungeon and raid bosses.** The bosses of Forever's new dungeons (Hall of Thanes, Ruins of
+  Lordaeron, Excavation Site: Wetlands, City of Dalaran, The Drowned City, Krol'dok Stronghold, Alcaz Prison,
+  Blackmaw Hold, The Shaper's Terrace) and raids (Hyjal Summit, The Barrow Deeps) now have loot and are in the
+  instance lists, and older bosses gain drops only Forever gave them. New source:
+  [LibForeverLoot](https://github.com/Danpiel/LibForeverLoot).
+- Where only a few kills are recorded, the chance is marked with `~` and the window says how many kills
+  it rests on. An item known to drop at an unknown rate shows `?`; the chance filter never hides it.
+- **Refreshed Forever drop chances** from Drop Tables and ForeverDB (2026-12-26): 2,125 creatures are now
+  measured on Forever itself (was 1,152), over 198,000 looted corpses (was 69,000).
+
 ## [1.8.0] - 2026-12-13
 
 - **Hide in combat** (Settings > General, off by default). The loot window and the item browser
@@ -301,6 +313,7 @@ Initial release as **WhatItDrops**. This is the addon previously published as
 Commands: `/loot` (target lookup), `/loot config`, `/loot browse`, `/fullloot`, and
 `/whatitdrops`.
 
+[1.9.0]: https://github.com/SokratisV/WhatItDrops/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/SokratisV/WhatItDrops/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/SokratisV/WhatItDrops/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/SokratisV/WhatItDrops/compare/v1.6.1...v1.7.0

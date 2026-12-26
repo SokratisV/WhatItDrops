@@ -116,6 +116,7 @@ For WoW: Forever, also get the Forever sources (each into its own empty folder):
 
 ```
 gh api repos/valcheffnet/DropTables/contents/data/shared.json -H "Accept: application/vnd.github.raw" > shared.json
+gh api repos/Danpiel/LibForeverLoot/contents/dataset/forever-loot.json -H "Accept: application/vnd.github.raw" > forever-loot.json
 gh release download latest -R foreverfraddons/forever-db -p forever.json.gz   # then gunzip
 ```
 
@@ -123,11 +124,12 @@ Then:
 
 ```
 python tools/generate-from-cmangos.py tools/cmangos/tbcdb.sql <your AddOns folder>
-python tools/generate-from-cmangos.py tools/cmangos/classic/classicdb.sql <your AddOns folder> --vanilla --droptables shared.json --foreverdb forever.json
+python tools/generate-from-cmangos.py tools/cmangos/classic/classicdb.sql <your AddOns folder> --vanilla --droptables shared.json --foreverdb forever.json --bosses forever-loot.json
 python tools/localize-tocs.py <your AddOns folder>
 python tools/check-tocs.py <your AddOns folder>
 python tools/test_cmangos_loot.py
 python tools/test_forever_overlay.py
+python tools/test_forever_bosses.py
 python tools/test_cmangos_objects.py
 ```
 
@@ -139,7 +141,8 @@ also lists every looting creature of each instance (offered in dungeons, where F
 target). `QuestItems` says which quests need each quest item and which items are for one faction
 only, `Skinning` what gathering each corpse gives, `Objects` what each chest, herb and vein gives,
 keyed by the name its tooltip shows (with spawn points where one name means different loot in
-different places, and on Forever the names in every client language; `tools/cmangos_objects.py`). `--droptables`/`--foreverdb` lay the Forever measurements over the vanilla data
+different places, and on Forever the names in every client language; `tools/cmangos_objects.py`). `--bosses` fills in the dungeon and raid bosses
+those know too little about (`tools/forever_bosses.py`). `--droptables`/`--foreverdb` lay the Forever measurements over the vanilla data
 (`tools/forever_overlay.py` has the rules) and write `Data/Forever/LICENSE-DATA.txt` with the
 credits and notices those sources require; leave them out and the vanilla data is CMaNGOS only.
 `localize-tocs.py` writes the localized TOC lines and the `_Forever.toc` / `_Camelot.toc` variants,
